@@ -56,6 +56,5 @@ Aşağıda yazdığım hedeflerimin çoğunu tamamladım. Amacım giriş-çıkı
 
 ---
 
-<img width="1367" height="814" alt="image" src="https://github.com/user-attachments/assets/1b96c7cb-751e-4b40-a342-db6b350a5958" />
+<img width="1367" height="834" alt="image" src="https://github.com/user-attachments/assets/864265aa-9e6c-4f75-97bf-0be1e012701e" />
 
-<img width="1367" height="817" alt="image" src="https://github.com/user-attachments/assets/86ab77f9-9a5c-4903-840c-84037ec4b554" />
