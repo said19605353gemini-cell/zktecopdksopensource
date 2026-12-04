@@ -138,13 +138,14 @@ namespace ZkPdksApp
 
                 string dayType;
                 double multiplier;
+                bool isWeekend = day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday;
 
                 if (isHoliday)
                 {
                     dayType = $"Resmi Tatil ({holidayName})";
                     multiplier = rule.HolidayMultiplier > 0 ? rule.HolidayMultiplier : 2.0;
                 }
-                else if (day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday)
+                else if (isWeekend)
                 {
                     dayType = "Hafta Sonu";
                     multiplier = rule.WeekendMultiplier;
@@ -193,6 +194,10 @@ namespace ZkPdksApp
                 double allowedBreakMins = rule.LunchBreakMinutes;
                 double excessBreakMins = 0;
                 string status = "Normal";
+                bool isSinglePunch = false;
+                bool isUnderThreshold = false;
+                bool isLimitExceeded = false;
+                bool isOvertimeDay = false;
                 DateTime effectiveIn = firstIn;
 
                 if (punches.Count > 1 && lastOut > firstIn)
@@ -339,17 +344,20 @@ namespace ZkPdksApp
                             {
                                 approvedOt = rule.MaxDailyOvertimeHours;
                                 rejectedOt = Math.Round(calculatedOt - rule.MaxDailyOvertimeHours, 2);
+                                isLimitExceeded = true;
                                 status = $"Limit Aşıldı ({approvedOt}s Onay / {rejectedOt}s İptal)";
                             }
                             else
                             {
                                 approvedOt = calculatedOt;
                                 rejectedOt = 0;
+                                isOvertimeDay = true;
                                 status = isHoliday ? $"{holidayName} Çalışması (Resmi Tatil)" : $"{dayType} Mesaisi";
                             }
                         }
                         else
                         {
+                            isUnderThreshold = true;
                             status = isHoliday ? $"{holidayName} (Eşik Altı)" : "Eşik Altı (Mesai Sayılmadı)";
                         }
                     }
@@ -380,7 +388,7 @@ namespace ZkPdksApp
                     double standardWork = rule.RequiredDailyWorkHours > 0 
                         ? rule.RequiredDailyWorkHours 
                         : Math.Max(0, (plannedOut - plannedIn).TotalHours - (rule.LunchBreakMinutes / 60.0));
-                    
+                    isSinglePunch = true;
                     status = $"⚠️ Düzensiz Basım (Tek Basım / Çıkış Yok, {standardWork}s Yok)";
                 }
 
@@ -476,7 +484,14 @@ namespace ZkPdksApp
                         OvertimeMultiplier = multiplier,
                         WeightedOvertimeHours = weightedOt,
                         Status = (excessBreakMins > 0) ? $"{status} [Mola Aşımı: +{excessBreakMins}dk]" : status,
-                        EmployeeStatus = emp.Status ?? "Aktif"
+                        EmployeeStatus = emp.Status ?? "Aktif",
+                        IsHoliday = isHoliday,
+                        HolidayName = holidayName,
+                        IsWeekend = isWeekend,
+                        IsSinglePunch = isSinglePunch,
+                        IsUnderThreshold = isUnderThreshold,
+                        IsLimitExceeded = isLimitExceeded,
+                        IsOvertimeDay = isOvertimeDay
                     });
             }
 
@@ -517,6 +532,7 @@ namespace ZkPdksApp
                                     dayRec.ApprovedOvertime = allowedInWeek;
                                     dayRec.RejectedOvertime = Math.Round(dayRec.RejectedOvertime + overWeek, 2);
                                     dayRec.WeightedOvertimeHours = Math.Round(dayRec.ApprovedOvertime * dayRec.OvertimeMultiplier, 2);
+                                    dayRec.WeeklyLimitMax = rule.MaxWeeklyOvertimeHours;
                                     dayRec.Status = $"{dayRec.Status} [Haftalık Limit Aşıldı: Max {rule.MaxWeeklyOvertimeHours}s]";
                                 }
                                 weeklyAcc += dayRec.ApprovedOvertime;
@@ -540,6 +556,7 @@ namespace ZkPdksApp
                                 dayRec.ApprovedOvertime = allowedInMonth;
                                 dayRec.RejectedOvertime = Math.Round(dayRec.RejectedOvertime + overMonth, 2);
                                 dayRec.WeightedOvertimeHours = Math.Round(dayRec.ApprovedOvertime * dayRec.OvertimeMultiplier, 2);
+                                dayRec.MonthlyLimitMax = rule.MaxMonthlyOvertimeHours;
                                 dayRec.Status = $"{dayRec.Status} [Aylık Limit Aşıldı: Max {rule.MaxMonthlyOvertimeHours}s]";
                             }
                             monthlyAcc += dayRec.ApprovedOvertime;

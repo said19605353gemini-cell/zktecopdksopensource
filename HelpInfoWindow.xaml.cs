@@ -13,8 +13,10 @@ namespace ZkPdksApp
                 Owner = owner;
             }
 
-            txtTitle.Text = title;
+            txtTitle.Text = !string.IsNullOrWhiteSpace(title) ? title : LocalizationService.Get("HelpTitle_General");
             txtDescription.Text = description;
+            Title = LocalizationService.Get("HelpWindowTitle");
+            if (btnTopClose != null) btnTopClose.ToolTip = LocalizationService.Get("HelpCloseEsc");
 
             // Dile duyarlı alt başlık ve buton
             string sub = LocalizationService.Get("HelpSubtitle");

@@ -144,7 +144,7 @@ namespace ZkPdksApp
 
             if (mainWindow?.zkService == null || !mainWindow.zkService.IsConnected)
             {
-                MessageBox.Show("Cihaz bağlı değil. Lütfen ana ekrandan önce cihaza bağlanın.", "Bağlantı Uyarısı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LocalizationService.Get("DevSync_MsgNotConnected"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -164,22 +164,20 @@ namespace ZkPdksApp
                 if (success)
                 {
                     mainWindow.UpdateDeviceTimeDisplay();
-                    MessageBox.Show($"Cihaz saati başarıyla güncellendi!\n\n" +
-                                    $"Hedef Ülke: {country.Flag} {country.Name}\n" +
-                                    $"Saat Dilimi: {country.TimeZoneId}\n" +
-                                    $"Yeni Cihaz Saati: {targetTime:yyyy-MM-dd HH:mm:ss}\n" +
-                                    $"Kaynak: {(timeResult.IsFromInternet ? "Canlı İnternet Saati" : "Yerel Saat Dönüşümü")}", 
-                                    "Cihaz Saati Eşitlendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                    string src = timeResult.IsFromInternet ? LocalizationService.Get("DevSync_SrcInternet") : LocalizationService.Get("DevSync_SrcLocal");
+                    MessageBox.Show(
+                        string.Format(LocalizationService.Get("DevSync_MsgClockSuccess"), country.Flag, country.LocalizedName, country.TimeZoneId, targetTime, src),
+                        LocalizationService.Get("MsgTitle_ClockSynced"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else
                 {
-                    MessageBox.Show("Cihaza saat gönderilirken hata oluştu. Bağlantıyı kontrol edin.", "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(LocalizationService.Get("DevSync_MsgClockFailed"), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnExecuteDeviceClockSync_Click", ex);
-                MessageBox.Show("Hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -214,13 +212,14 @@ namespace ZkPdksApp
                 }
 
                 int count = holidays?.Count ?? 0;
-                MessageBox.Show($"{country.Flag} {country.Name} ({year}) yılına ait {count} adet resmi tatil başarıyla çekildi ve puantaja yansıtıldı.", 
-                    "Resmi Tatiller Güncellendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(
+                    string.Format(LocalizationService.Get("DevSync_MsgHolidaySuccess"), country.Flag, country.LocalizedName, year, count),
+                    LocalizationService.Get("MsgTitle_HolidaysUpdated"), MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnExecuteHolidaySync_Click", ex);
-                MessageBox.Show("Tatiller çekilirken hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -251,9 +250,9 @@ namespace ZkPdksApp
                     {
                         mainWindow.cbReportYear.SelectedItem = targetTime.Year;
                     }
-                    if (mainWindow.cbReportMonth != null && mainWindow.cbReportMonth.Items.Count >= targetTime.Month)
+                    if (mainWindow.cbReportMonth != null && mainWindow.cbReportMonth.Items.Count > targetTime.Month)
                     {
-                        mainWindow.cbReportMonth.SelectedIndex = targetTime.Month - 1;
+                        mainWindow.cbReportMonth.SelectedIndex = targetTime.Month;
                     }
                     if (mainWindow.dpStartDate != null) mainWindow.dpStartDate.SelectedDate = targetTime.Date;
                     if (mainWindow.dpEndDate != null) mainWindow.dpEndDate.SelectedDate = targetTime.Date;
@@ -262,16 +261,14 @@ namespace ZkPdksApp
                     mainWindow.UpdateCountryButtonLabels();
                 }
 
-                MessageBox.Show($"Takvim ve Rapor odağı başarıyla güncellendi!\n\n" +
-                                $"Hedef Ülke: {country.Flag} {country.Name}\n" +
-                                $"Tarih / Saat: {targetTime:yyyy-MM-dd HH:mm:ss}\n" +
-                                $"Odak Dönemi: {targetTime.Year} / {targetTime.Month}. Ay", 
-                                "Takvim Eşitlendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(
+                    string.Format(LocalizationService.Get("DevSync_MsgCalendarSuccess"), country.Flag, country.LocalizedName, targetTime),
+                    LocalizationService.Get("MsgTitle_CalendarSynced"), MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnExecuteCalendarSync_Click", ex);
-                MessageBox.Show("Takvim güncellenirken hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {

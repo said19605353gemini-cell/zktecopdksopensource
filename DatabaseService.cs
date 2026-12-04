@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.IO;
@@ -24,6 +24,11 @@ namespace ZkPdksApp
         public string Status { get; set; } = "Aktif";
         public string EmploymentType { get; set; } = "Kadrolu"; // Kadrolu, Taşeron, Sözleşmeli, Stajyer, Ziyaretçi
         public int ShiftId { get; set; } = 1;
+
+        public string LocalizedName => LocalizationService.TranslateEmployeeName(Name, Badgenumber);
+        public string LocalizedGroupName => LocalizationService.TranslateGroupName(GroupName);
+        public string LocalizedEmploymentType => LocalizationService.TranslateEmploymentType(EmploymentType);
+        public string LocalizedStatus => LocalizationService.TranslateEmployeeStatus(Status);
     }
 
     public class EmployeeGroup
@@ -32,6 +37,7 @@ namespace ZkPdksApp
         public string Name { get; set; }
         public string Description { get; set; }
         public int DefaultShiftId { get; set; } = 1;
+        public string LocalizedName => LocalizationService.TranslateGroupName(Name);
     }
 
     public class EmploymentTypeModel
@@ -39,6 +45,7 @@ namespace ZkPdksApp
         public int Id { get; set; }
         public string Name { get; set; }
         public string Description { get; set; }
+        public string LocalizedName => LocalizationService.TranslateEmploymentType(Name);
     }
 
     public class DatabaseService
@@ -128,7 +135,10 @@ namespace ZkPdksApp
                         LogTime TEXT,
                         VerifyMode TEXT,
                         UNIQUE(UserId, LogTime) ON CONFLICT IGNORE
-                    );";
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_att_user ON AttendanceLogs(UserId);
+                    CREATE INDEX IF NOT EXISTS idx_att_time ON AttendanceLogs(LogTime);
+                    CREATE INDEX IF NOT EXISTS idx_att_user_time ON AttendanceLogs(UserId, LogTime);";
 
                 string createLeavesTable = @"
                     CREATE TABLE IF NOT EXISTS LeaveRecords (
@@ -289,9 +299,45 @@ namespace ZkPdksApp
                             cmd.ExecuteNonQuery();
                         }
                     }
+
+                    // Logu olan fakat Employees tablosunda henüz özlüğü açılmamış personelleri otomatik ekle
+                    string autoEmpQuery = @"INSERT OR IGNORE INTO Employees (Badgenumber, Name, GroupName, EmploymentType, Status, ShiftId)
+                                            SELECT DISTINCT l.UserId, 'Personel ' || l.UserId, 'Genel', 'Kadrolu', 'Aktif', 1
+                                            FROM AttendanceLogs l
+                                            WHERE l.UserId NOT IN (SELECT Badgenumber FROM Employees);";
+                    using (var autoCmd = new SQLiteCommand(autoEmpQuery, conn, trans))
+                    {
+                        autoCmd.ExecuteNonQuery();
+                    }
+
                     trans.Commit();
                 }
             }
+        }
+
+        public int AutoSyncMissingEmployeesFromLogs()
+        {
+            int inserted = 0;
+            try
+            {
+                using (var conn = new SQLiteConnection(connectionString))
+                {
+                    conn.Open();
+                    string query = @"INSERT OR IGNORE INTO Employees (Badgenumber, Name, GroupName, EmploymentType, Status, ShiftId)
+                                     SELECT DISTINCT l.UserId, 'Personel ' || l.UserId, 'Genel', 'Kadrolu', 'Aktif', 1
+                                     FROM AttendanceLogs l
+                                     WHERE l.UserId NOT IN (SELECT Badgenumber FROM Employees);";
+                    using (var cmd = new SQLiteCommand(query, conn))
+                    {
+                        inserted = cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("AutoSyncMissingEmployeesFromLogs", ex);
+            }
+            return inserted;
         }
 
         public List<AttendanceLogModel> GetAllLogs()
@@ -301,6 +347,7 @@ namespace ZkPdksApp
             {
                 conn.Open();
                 string query = @"SELECT l.UserId, COALESCE(e.Name, 'Personel ' || l.UserId) AS UserName, 
+                                        COALESCE(e.TcNo, '') AS TcNo,
                                         l.InOutMode, l.LogTime, l.VerifyMode 
                                  FROM AttendanceLogs l
                                  LEFT JOIN Employees e ON l.UserId = e.Badgenumber
@@ -314,6 +361,7 @@ namespace ZkPdksApp
                         {
                             UserId = reader["UserId"]?.ToString(),
                             UserName = reader["UserName"]?.ToString(),
+                            TcNo = reader["TcNo"]?.ToString(),
                             InOutMode = reader["InOutMode"]?.ToString(),
                             LogTime = reader["LogTime"]?.ToString(),
                             VerifyMode = reader["VerifyMode"]?.ToString()
@@ -838,9 +886,11 @@ namespace ZkPdksApp
                 using (var conn = new SQLiteConnection(connectionString))
                 {
                     conn.Open();
-                    string query = @"SELECT es.Id, es.UserId, es.ShiftId, es.StartDate, es.EndDate, es.Description, s.Name as ShiftName
+                    string query = @"SELECT es.Id, es.UserId, COALESCE(e.Name, 'Personel ' || es.UserId) AS EmployeeName,
+                                            es.ShiftId, es.StartDate, es.EndDate, es.Description, s.Name as ShiftName
                                      FROM EmployeeShiftSchedules es
                                      LEFT JOIN Shifts s ON es.ShiftId = s.Id
+                                     LEFT JOIN Employees e ON es.UserId = e.Badgenumber
                                      ORDER BY es.StartDate ASC;";
                     using (var cmd = new SQLiteCommand(query, conn))
                     using (var reader = cmd.ExecuteReader())
@@ -858,6 +908,7 @@ namespace ZkPdksApp
                             {
                                 Id = Convert.ToInt32(reader["Id"]),
                                 UserId = reader["UserId"]?.ToString(),
+                                EmployeeName = reader["EmployeeName"]?.ToString(),
                                 ShiftId = Convert.ToInt32(reader["ShiftId"]),
                                 ShiftName = reader["ShiftName"]?.ToString() ?? $"Vardiya {reader["ShiftId"]}",
                                 StartDate = st,

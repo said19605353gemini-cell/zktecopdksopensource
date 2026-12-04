@@ -32,6 +32,40 @@ public class ZkService
         InitializeDriver();
     }
 
+    private void EnsureComRegistration()
+    {
+        try
+        {
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
+            string dllerPath = Path.Combine(appDir, "dller");
+            if (!Directory.Exists(dllerPath)) dllerPath = appDir;
+
+            string bitness = Environment.Is64BitProcess ? "x64" : "x86";
+            string candidateDll = Path.Combine(dllerPath, bitness, "zkemkeeper.dll");
+            if (!File.Exists(candidateDll))
+            {
+                candidateDll = Path.Combine(dllerPath, "zkemkeeper.dll");
+            }
+
+            if (File.Exists(candidateDll))
+            {
+                string clsidKey = Environment.Is64BitProcess
+                    ? @"Software\Classes\CLSID\{00853A19-BD51-419B-9269-2DABE57EB61F}\InprocServer32"
+                    : @"Software\Classes\WOW6432Node\CLSID\{00853A19-BD51-419B-9269-2DABE57EB61F}\InprocServer32";
+
+                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(clsidKey))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue("", candidateDll);
+                        key.SetValue("ThreadingModel", "Both");
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+
     private void InitializeDriver()
     {
         try
@@ -40,6 +74,23 @@ public class ZkService
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
             SetDllDirectory(appDir);
 
+            // Gerekirse dller klasörünü de PATH veya DllDirectory'e al
+            string dllerDir = Path.Combine(appDir, "dller");
+            if (Directory.Exists(dllerDir))
+            {
+                string subBitnessDir = Path.Combine(dllerDir, Environment.Is64BitProcess ? "x64" : "x86");
+                if (Directory.Exists(subBitnessDir))
+                {
+                    SetDllDirectory(subBitnessDir);
+                }
+                else
+                {
+                    SetDllDirectory(dllerDir);
+                }
+            }
+
+            EnsureComRegistration();
+
             // HKCU veya ProgID üzerinden zkemkeeper COM nesnesini üret
             Type zkType = Type.GetTypeFromProgID("zkemkeeper.ZKEM") ?? Type.GetTypeFromCLSID(new Guid("00853A19-BD51-419B-9269-2DABE57EB61F"));
 
@@ -47,13 +98,19 @@ public class ZkService
             {
                 axCZKEM = (CZKEM)Activator.CreateInstance(zkType);
                 isInitialized = true;
+                ZkPdksApp.Logger.Log("ZkService: Sürücü başarıyla başlatıldı (axCZKEM hazır).");
+            }
+            else
+            {
+                InitError = "zkemkeeper COM tipi bulunamadı.";
+                ZkPdksApp.Logger.Log("ZkService: " + InitError);
             }
         }
         catch (Exception ex)
         {
             isInitialized = false;
             InitError = ex.Message;
-            ZkPdksApp.Logger.LogException("ZkService.InitializeDriver", ex);
+            ZkPdksApp.Logger.Log("ZkService.InitializeDriver Uyarısı: " + ex.Message);
         }
     }
 
@@ -190,7 +247,7 @@ public class ZkService
                        out dwYear, out dwMonth, out dwDay, out dwHour, out dwMinute, out dwSecond, ref dwWorkCode))
                 {
                     string logTime = $"{dwYear}-{dwMonth:D2}-{dwDay:D2} {dwHour:D2}:{dwMinute:D2}:{dwSecond:D2}";
-                    string inOutStr = (dwInOutMode == 0) ? "Giriş" : (dwInOutMode == 1 ? "Çıkış" : dwInOutMode.ToString());
+                    string inOutStr = FormatInOutMode(dwInOutMode);
                     string verifyStr = FormatVerifyMode(dwVerifyMode);
 
                     onLogRead?.Invoke(sEnrollNumber, inOutStr, logTime, verifyStr);
@@ -206,7 +263,7 @@ public class ZkService
                            ref dwInOutMode, ref dwYear, ref dwMonth, ref dwDay, ref dwHour, ref dwMinute, ref dwSecond))
                     {
                         string logTime = $"{dwYear}-{dwMonth:D2}-{dwDay:D2} {dwHour:D2}:{dwMinute:D2}:{dwSecond:D2}";
-                        string inOutStr = (dwInOutMode == 0) ? "Giriş" : (dwInOutMode == 1 ? "Çıkış" : dwInOutMode.ToString());
+                        string inOutStr = FormatInOutMode(dwInOutMode);
                         string verifyStr = FormatVerifyMode(dwVerifyMode);
 
                         onLogRead?.Invoke(dwEnrollNumber.ToString(), inOutStr, logTime, verifyStr);
@@ -275,6 +332,20 @@ public class ZkService
         }
     }
 
+    private string FormatInOutMode(int mode)
+    {
+        switch (mode)
+        {
+            case 0: return "Giriş";
+            case 1: return "Çıkış";
+            case 2: return "Mola Çıkışı";
+            case 3: return "Mola Dönüşü";
+            case 4: return "Fazla Mesai Giriş";
+            case 5: return "Fazla Mesai Çıkış";
+            default: return mode.ToString();
+        }
+    }
+
     private string FormatVerifyMode(int mode)
     {
         switch (mode)
@@ -308,7 +379,7 @@ public class ZkService
                     timeStr = dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
                 }
 
-                string inOut = (state == 0) ? "Giriş" : (state == 1 ? "Çıkış" : state.ToString());
+                string inOut = FormatInOutMode(state);
                 string verifyStr = FormatVerifyMode(verify);
                 onLogRead?.Invoke(userId, inOut, timeStr, verifyStr);
             }

@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+Logs/
+*.pdb
+*.db
+*.db-wal
+*.db-shm
+*.user
+*.suo
+*.bak
+dist.zip
+dist/**/Logs/
+dist/**/*.pdb
+dist/**/*.db

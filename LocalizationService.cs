@@ -2,9 +2,14 @@ using System.Collections.Generic;
 
 namespace ZkPdksApp
 {
-    public static class LocalizationService
+    public static partial class LocalizationService
     {
         public static string CurrentLanguage { get; set; } = "tr";
+
+        static LocalizationService()
+        {
+            RegisterExtendedTranslations();
+        }
 
         private static readonly Dictionary<string, Dictionary<string, string>> Translations = new Dictionary<string, Dictionary<string, string>>
         {

@@ -2,91 +2,345 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-        Title="Personel ve Organizasyon Yönetimi (Özlük Kartı)" Height="680" Width="1050"
+        Title="Personel ve Organizasyon Yönetimi" Height="760" Width="1220" MinHeight="640" MinWidth="960"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource MaterialDesignPaper}"
         TextElement.Foreground="{DynamicResource MaterialDesignBody}">
-    <Grid Margin="15">
+    <Window.Resources>
+        <Style x:Key="HelpQuestionBtn" TargetType="Button" BasedOn="{StaticResource MaterialDesignFlatButton}">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="2,0,8,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#2563EB"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ModernFilterBox" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Margin" Value="0,0,8,4"/>
+            <Setter Property="Height" Value="34"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Üst Detaylı Özlük Kartı -->
-        <materialDesign:Card Grid.Row="0" Padding="15" Margin="0,0,0,15" UniformCornerRadius="10">
+        <!-- Üst Özlük ve Organizasyon Kartı -->
+        <materialDesign:Card Grid.Row="0" Padding="14" Margin="0,0,0,12" UniformCornerRadius="10">
             <StackPanel Orientation="Vertical">
-                <TextBlock Text="Personel Özlük &amp; Organizasyon Kartı" FontWeight="Bold" FontSize="16" Margin="0,0,0,12" Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                
-                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                    <TextBox x:Name="txtBadge" Width="100" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Cihaz ID *" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtName" Width="170" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Ad Soyad *" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtTcNo" Width="130" Margin="0,0,12,10" materialDesign:HintAssist.Hint="T.C. Kimlik No" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtCard" Width="110" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Kart No (RFID)" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtPhone" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Şahsi Telefon" ToolTip="Personelin şahsi cep telefonu" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtCompanyPhone" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Firma Telefonu" ToolTip="Şirket / kurumsal dahili veya hat" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    
-                    <ComboBox x:Name="cbStatus" Width="100" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Durum">
-                        <ComboBoxItem Content="Aktif" IsSelected="True"/>
-                        <ComboBoxItem Content="Pasif (Ayrıldı)"/>
-                        <ComboBoxItem Content="İzinli"/>
-                    </ComboBox>
+                <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                    <TextBlock x:Name="txtCardTitle" Text="Personel Özlük &amp; Organizasyon Kartı" FontWeight="Bold" FontSize="16"
+                               Foreground="{DynamicResource PrimaryHueMidBrush}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="btnAutoSyncLogs" Content="Cihazdaki / Loglardaki Eksik Personelleri Eşitle"
+                                Click="BtnAutoSyncLogs_Click" Style="{StaticResource MaterialDesignOutlinedButton}"
+                                BorderBrush="#0D9488" Foreground="#0F766E" Height="32" Padding="10,0" FontWeight="SemiBold"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="AutoSyncLogs" Click="BtnHelp_Click" Margin="2,0,0,0">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
 
-                    <ComboBox x:Name="cbEmploymentType" Width="135" Margin="0,0,12,10" materialDesign:HintAssist.Hint="İstihdam Türü / Statü" IsEditable="True"/>
+                <!-- 1. Satır: Temel Kimlik ve İletişim Bilgileri -->
+                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtBadge" Width="95" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Badge" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtName" Width="165" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Name" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtTcNo" Width="120" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="TcNo" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtCard" Width="110" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Card" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtPhone" Width="115" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Phone" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtCompanyPhone" Width="115" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="CompanyPhone" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="cbStatus" Width="115" Margin="0,0,2,8">
+                            <ComboBoxItem x:Name="cbiStatusActive" Content="Aktif" Tag="Aktif"/>
+                            <ComboBoxItem x:Name="cbiStatusPassive" Content="Pasif (Ayrıldı)" Tag="Pasif (Ayrıldı)"/>
+                            <ComboBoxItem x:Name="cbiStatusOnLeave" Content="İzinli" Tag="İzinli"/>
+                        </ComboBox>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Status" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="cbEmploymentType" Width="135" Margin="0,0,2,8" IsEditable="True"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="EmploymentType" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
                 </WrapPanel>
 
-                <!-- Hiyerarşi, Tarihler & Vardiya Seçimi -->
-                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                    <TextBox x:Name="txtCompany" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Şirket" Text="Merkez A.Ş." Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtBranch" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Şube" Text="Ana Şube" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtDept" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Departman" Text="Genel" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtUnit" Width="110" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Birim" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    <TextBox x:Name="txtTitle" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Unvan" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
-                    
-                    <ComboBox x:Name="cbGroup" Width="120" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Grup / Departman" IsEditable="True"/>
-                    <ComboBox x:Name="cbShifts" Width="150" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Atanan Vardiya" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+                <!-- 2. Satır: Şirket Hiyerarşisi, Tarihler ve Vardiya Seçimi -->
+                <WrapPanel Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtCompany" Width="110" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Company" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
 
-                    <DatePicker x:Name="dpHireDate" Width="125" Margin="0,0,12,10" materialDesign:HintAssist.Hint="İşe Giriş (Aktif)" ToolTip="Personelin işe başlama ve aktif edilme tarihi"/>
-                    <DatePicker x:Name="dpLeaveDate" Width="125" Margin="0,0,12,10" materialDesign:HintAssist.Hint="Ayrılış (Pasif)" ToolTip="Personelin işten ayrılış ve pasif edilme tarihi"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtBranch" Width="110" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Branch" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtDept" Width="110" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Department" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtUnit" Width="105" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Unit" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBox x:Name="txtTitle" Width="115" Margin="0,0,2,8" Style="{StaticResource MaterialDesignFloatingHintTextBox}"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Title" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="cbGroup" Width="125" Margin="0,0,2,8" IsEditable="True"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Group" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="cbShifts" Width="155" Margin="0,0,2,8" DisplayMemberPath="LocalizedName" SelectedValuePath="Id"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="Shift" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <DatePicker x:Name="dpHireDate" Width="125" Margin="0,0,2,8"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="HireDate" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <DatePicker x:Name="dpLeaveDate" Width="125" Margin="0,0,2,8"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="LeaveDate" Click="BtnHelp_Click">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
                 </WrapPanel>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,5,0,0">
-                    <Button Content="Cihazdan Personelleri Çek" Click="BtnFetchFromDevice_Click" Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,10,0"/>
-                    <Button Content="Temizle" Click="BtnClear_Click" Style="{StaticResource MaterialDesignFlatButton}" Margin="0,0,10,0"/>
-                    <Button Content="Personel Kaydet / Güncelle" Click="BtnSave_Click" Style="{StaticResource MaterialDesignRaisedButton}"/>
-                </StackPanel>
+                <!-- İşlem Butonları -->
+                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                    <Button x:Name="btnFetchDevice" Content="Cihazdan Personelleri Çek" Click="BtnFetchFromDevice_Click" Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource HelpQuestionBtn}" Tag="FetchDevice" Click="BtnHelp_Click" Margin="0,0,8,0">
+                        <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                    </Button>
+
+                    <Button x:Name="btnClearForm" Content="Temizle" Click="BtnClear_Click" Style="{StaticResource MaterialDesignFlatButton}" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource HelpQuestionBtn}" Tag="ClearForm" Click="BtnHelp_Click" Margin="0,0,8,0">
+                        <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                    </Button>
+
+                    <Button x:Name="btnSaveEmp" Content="Personel Kaydet / Güncelle" Click="BtnSave_Click" Style="{StaticResource MaterialDesignRaisedButton}" Background="#1E40AF" BorderBrush="#1D4ED8" Foreground="White" FontWeight="Bold" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource HelpQuestionBtn}" Tag="SaveEmp" Click="BtnHelp_Click" Margin="0">
+                        <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                    </Button>
+                </WrapPanel>
             </StackPanel>
         </materialDesign:Card>
 
-        <!-- Liste Kartı -->
-        <materialDesign:Card Grid.Row="1" Padding="15" UniformCornerRadius="10">
-            <DockPanel>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="0,0,0,10">
-                    <TextBlock Text="Kayıtlı Personel Kadrosu" FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="txtEmployeeCount" Text="(0 Personel)" Foreground="Gray" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                    <Button Content="Seçileni Sil" Click="BtnDelete_Click" Style="{StaticResource MaterialDesignFlatAccentButton}" Margin="20,0,0,0"/>
-                </StackPanel>
-                <DataGrid x:Name="dgEmployees" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+        <!-- Alt Liste Kartı ve Filtre Çubuğu -->
+        <materialDesign:Card Grid.Row="1" Padding="14" UniformCornerRadius="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Başlık ve Silme Butonu -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <TextBlock x:Name="txtEmpListTitle" Text="Kayıtlı Personel Kadrosu" FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="txtEmployeeCount" Text="(0 Personel)" Foreground="#2563EB" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="btnDeleteEmp" Content="Seçileni Sil" Click="BtnDelete_Click" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#DC2626" Foreground="#DC2626" Height="32" Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="DeleteEmp" Click="BtnHelp_Click" Margin="0">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Ferah Arama ve Filtre Çubuğu -->
+                <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8" VerticalAlignment="Center">
+                    <!-- Ad Soyad / ID Ara -->
+                    <Border Style="{StaticResource ModernFilterBox}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="AccountSearch" Width="16" Height="16" Foreground="#2563EB" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBox x:Name="txtSearchName" Width="150" BorderThickness="0" FontSize="12" Foreground="#0F172A" TextChanged="TxtSearchFilter_TextChanged"/>
+                            <Button Style="{StaticResource HelpQuestionBtn}" Tag="ListSearchName" Click="BtnHelp_Click" Margin="2,0,0,0">
+                                <materialDesign:PackIcon Kind="HelpCircleOutline" Width="14" Height="14"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- T.C. Kimlik No Ara -->
+                    <Border Style="{StaticResource ModernFilterBox}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="CardAccountDetailsOutline" Width="16" Height="16" Foreground="#8B5CF6" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBox x:Name="txtSearchTc" Width="130" BorderThickness="0" FontSize="12" Foreground="#0F172A" TextChanged="TxtSearchFilter_TextChanged"/>
+                            <Button Style="{StaticResource HelpQuestionBtn}" Tag="ListSearchTc" Click="BtnHelp_Click" Margin="2,0,0,0">
+                                <materialDesign:PackIcon Kind="HelpCircleOutline" Width="14" Height="14"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Grup Filtresi -->
+                    <Border Style="{StaticResource ModernFilterBox}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="cbListGroupFilter" Width="145" Foreground="#0F172A" BorderThickness="0" FontSize="12" SelectionChanged="CbListFilter_SelectionChanged"/>
+                            <Button Style="{StaticResource HelpQuestionBtn}" Tag="ListFilterGroup" Click="BtnHelp_Click" Margin="2,0,0,0">
+                                <materialDesign:PackIcon Kind="HelpCircleOutline" Width="14" Height="14"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Durum Filtresi -->
+                    <Border Style="{StaticResource ModernFilterBox}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="cbListStatusFilter" Width="140" Foreground="#0F172A" BorderThickness="0" FontSize="12" SelectionChanged="CbListFilter_SelectionChanged">
+                                <ComboBoxItem x:Name="cbiFilterAllStatuses" Content="Tümü"/>
+                                <ComboBoxItem x:Name="cbiFilterActive" Content="Aktif"/>
+                                <ComboBoxItem x:Name="cbiFilterPassive" Content="Pasif"/>
+                                <ComboBoxItem x:Name="cbiFilterOnLeave" Content="İzinli"/>
+                            </ComboBox>
+                            <Button Style="{StaticResource HelpQuestionBtn}" Tag="ListFilterStatus" Click="BtnHelp_Click" Margin="2,0,0,0">
+                                <materialDesign:PackIcon Kind="HelpCircleOutline" Width="14" Height="14"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Filtreleri Temizle -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,4">
+                        <Button x:Name="btnClearListFilters" Content="Filtreleri Temizle" Click="BtnClearListFilters_Click"
+                                Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#94A3B8" Foreground="#334155" Height="34" Padding="10,0"/>
+                        <Button Style="{StaticResource HelpQuestionBtn}" Tag="ClearFilters" Click="BtnHelp_Click" Margin="2,0,0,0">
+                            <materialDesign:PackIcon Kind="HelpCircleOutline" Width="14" Height="14"/>
+                        </Button>
+                    </StackPanel>
+                </WrapPanel>
+
+                <DataGrid Grid.Row="2" x:Name="dgEmployees" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                          EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
                           SelectionChanged="DgEmployees_SelectionChanged" SelectionMode="Single"
                           ScrollViewer.CanContentScroll="True"
                           ScrollViewer.HorizontalScrollBarVisibility="Auto"
                           ScrollViewer.VerticalScrollBarVisibility="Auto">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Cihaz ID" Binding="{Binding Badgenumber}" Width="90"/>
-                        <DataGridTextColumn Header="Ad Soyad" Binding="{Binding Name}" Width="160"/>
-                        <DataGridTextColumn Header="Grup" Binding="{Binding GroupName}" Width="110"/>
-                        <DataGridTextColumn Header="Tür" Binding="{Binding EmploymentType}" Width="100"/>
-                        <DataGridTextColumn Header="Durum" Binding="{Binding Status}" Width="85"/>
-                        <DataGridTextColumn Header="Giriş / Aktif Tarihi" Binding="{Binding HireDate}" Width="110"/>
-                        <DataGridTextColumn Header="Çıkış / Pasif Tarihi" Binding="{Binding LeaveDate}" Width="110"/>
-                        <DataGridTextColumn Header="Departman" Binding="{Binding Department}" Width="120"/>
-                        <DataGridTextColumn Header="Unvan" Binding="{Binding Title}" Width="110"/>
-                        <DataGridTextColumn Header="Kart No" Binding="{Binding CardNo}" Width="100"/>
-                        <DataGridTextColumn Header="T.C. No" Binding="{Binding TcNo}" Width="110"/>
-                        <DataGridTextColumn Header="Şahsi Tel" Binding="{Binding Phone}" Width="110"/>
-                        <DataGridTextColumn Header="Firma Tel" Binding="{Binding CompanyPhone}" Width="110"/>
+                        <DataGridTextColumn x:Name="colEmpId" Header="Cihaz ID" Binding="{Binding Badgenumber}" Width="85"/>
+                        <DataGridTextColumn x:Name="colEmpName" Header="Ad Soyad" Binding="{Binding LocalizedName}" Width="155"/>
+                        <DataGridTextColumn x:Name="colEmpTc" Header="T.C. No" Binding="{Binding TcNo}" Width="110"/>
+                        <DataGridTextColumn x:Name="colEmpGroup" Header="Grup" Binding="{Binding LocalizedGroupName}" Width="105"/>
+                        <DataGridTextColumn x:Name="colEmpType" Header="Tür" Binding="{Binding LocalizedEmploymentType}" Width="100"/>
+                        <DataGridTextColumn x:Name="colEmpStatus" Header="Durum" Binding="{Binding LocalizedStatus}" Width="95"/>
+                        <DataGridTextColumn x:Name="colEmpHireDate" Header="Giriş Tarihi" Binding="{Binding HireDate}" Width="105"/>
+                        <DataGridTextColumn x:Name="colEmpLeaveDate" Header="Çıkış Tarihi" Binding="{Binding LeaveDate}" Width="105"/>
+                        <DataGridTextColumn x:Name="colEmpCompany" Header="Şirket" Binding="{Binding Company}" Width="110"/>
+                        <DataGridTextColumn x:Name="colEmpBranch" Header="Şube" Binding="{Binding Branch}" Width="100"/>
+                        <DataGridTextColumn x:Name="colEmpDept" Header="Departman" Binding="{Binding Department}" Width="110"/>
+                        <DataGridTextColumn x:Name="colEmpUnit" Header="Birim" Binding="{Binding Unit}" Width="95"/>
+                        <DataGridTextColumn x:Name="colEmpTitle" Header="Unvan" Binding="{Binding Title}" Width="105"/>
+                        <DataGridTextColumn x:Name="colEmpCard" Header="Kart No" Binding="{Binding CardNo}" Width="95"/>
+                        <DataGridTextColumn x:Name="colEmpPhone" Header="Şahsi Tel" Binding="{Binding Phone}" Width="105"/>
+                        <DataGridTextColumn x:Name="colEmpCompPhone" Header="Firma Tel" Binding="{Binding CompanyPhone}" Width="105"/>
                     </DataGrid.Columns>
                 </DataGrid>
-            </DockPanel>
+
+                <!-- SAYFALAMA BAR -->
+                <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,8,0,0">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="TableRow" Width="18" Height="18" Foreground="#2563EB" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="lblPageSize" Text="Sayfa Başına Kayıt:" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Foreground="#334155" Margin="0,0,8,0"/>
+                            <Border Style="{StaticResource ModernFilterBox}" Padding="2,1" Margin="0,0,12,0" Height="28">
+                                <TextBox x:Name="txtPageSize" Text="50" Width="45" TextAlignment="Center" FontWeight="Bold" FontSize="12" BorderThickness="0" Background="Transparent" VerticalAlignment="Center" KeyDown="TxtPageSize_KeyDown" LostFocus="TxtPageSize_LostFocus"/>
+                            </Border>
+                            <TextBlock x:Name="lblPageInfo" Text="Toplam: 0 Personel | Sayfa: 1 / 1" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Foreground="#475569"/>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button x:Name="btnFirstPage" Content="«" Click="BtnFirstPage_Click" Height="28" Width="34" Margin="2,0" Padding="0" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#CBD5E1"/>
+                            <Button x:Name="btnPrevPage" Content="‹" Click="BtnPrevPage_Click" Height="28" Width="34" Margin="2,0" Padding="0" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#CBD5E1"/>
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="4,0" MaxWidth="360">
+                                <StackPanel x:Name="spPageButtons" Orientation="Horizontal"/>
+                            </ScrollViewer>
+                            <Button x:Name="btnNextPage" Content="›" Click="BtnNextPage_Click" Height="28" Width="34" Margin="2,0" Padding="0" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#CBD5E1"/>
+                            <Button x:Name="btnLastPage" Content="»" Click="BtnLastPage_Click" Height="28" Width="34" Margin="2,0" Padding="0" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#CBD5E1"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </materialDesign:Card>
     </Grid>
 </Window>

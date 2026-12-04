@@ -1,0 +1,64 @@
+<Window x:Class="ZkPdksApp.ExcelExportOptionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        Title="Excel Dışa Aktarma ve Bulut Yedekleme Seçenekleri" Height="405" Width="530"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#F8FAFC" TextElement.Foreground="#0F172A">
+    <Border Padding="22">
+        <StackPanel VerticalAlignment="Center">
+            <!-- Üst Başlık -->
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <materialDesign:PackIcon Kind="FileExcelBox" Width="34" Height="34" Foreground="#107C41" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <StackPanel>
+                    <TextBlock x:Name="txtExpHeader" Text="Excel Rapor Formatı &amp; Bulut Aktarımı" FontSize="16" FontWeight="Bold" Foreground="#1E293B"/>
+                    <TextBlock x:Name="txtExpSub" Text="Rapor düzenini ve isteğe bağlı bulut depolama hedefini seçiniz." FontSize="12" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 1. ADIM: TABLO DÜZENİ -->
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock x:Name="txtStep1Title" Text="1. RAPOR TABLO DÜZENİ:" FontWeight="Bold" FontSize="11" Foreground="#475569" Margin="0,0,0,8"/>
+                    <RadioButton x:Name="rbMultiSheet" Content="Sekme Sekme (Her Personel İçin Ayrı Excel Sekmesi)" IsChecked="True" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" Margin="0,0,0,6"/>
+                    <RadioButton x:Name="rbSingleSheet" Content="Düz Liste (Tüm Personel Tek Sayfada Alt Alta)" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. ADIM: BULUT DEPOLAMA KOPYALAMA SEÇENEĞİ -->
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,18">
+                <StackPanel>
+                    <TextBlock x:Name="txtStep2Title" Text="2. BULUT YEDEKLEME (GOOGLE DRIVE / ONEDRIVE):" FontWeight="Bold" FontSize="11" Foreground="#475569" Margin="0,0,0,8"/>
+                    
+                    <RadioButton x:Name="rbCloudNone" Content="Yalnızca Bilgisayarıma Kaydet (Buluta Gönderme)" IsChecked="True" FontSize="12" Foreground="#334155" Margin="0,0,0,4"/>
+                    
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                        <RadioButton x:Name="rbCloudGoogleDrive" Content="Google Drive'a da Otomatik Kopyala" FontSize="12" Foreground="#1D4ED8" VerticalAlignment="Center"/>
+                        <materialDesign:PackIcon Kind="GoogleDrive" Width="16" Height="16" Foreground="#16A34A" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                        <RadioButton x:Name="rbCloudOneDrive" Content="Microsoft OneDrive'a da Otomatik Kopyala" FontSize="12" Foreground="#0284C7" VerticalAlignment="Center"/>
+                        <materialDesign:PackIcon Kind="MicrosoftOnedrive" Width="16" Height="16" Foreground="#0284C7" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="txtCloudStatusHint" Text="Seçildiğinde dosya 'ZKTeco_PDKS_Raporlari' klasörüne kopyalanır." FontSize="10.5" Foreground="#64748B" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Butonlar -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Click="BtnConfirm_Click" Style="{StaticResource MaterialDesignRaisedButton}" 
+                        Background="#107C41" BorderBrush="#0E6B38" Foreground="White" Height="36" Padding="16,0" Margin="0,0,10,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="ExportVariant" Width="18" Height="18" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="txtBtnConfirmExport" Text="Excel'e Aktar" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="btnCancelExport" Click="BtnCancel_Click" Style="{StaticResource MaterialDesignOutlinedButton}" 
+                        BorderBrush="#94A3B8" Foreground="#64748B" Height="36" Padding="14,0" Content="İptal"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

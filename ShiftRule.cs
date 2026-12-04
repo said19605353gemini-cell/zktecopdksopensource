@@ -36,17 +36,24 @@ namespace ZkPdksApp
         public double WeekendMultiplier { get; set; } = 2.0; // Hafta sonu mesai katsayısı (%100: 2.0)
         public double HolidayMultiplier { get; set; } = 2.0; // Resmi tatil katsayısı
         public int RoundingMinutes { get; set; } = 15; // Yuvarlama kuralı (0, 15, 30, 60 dk)
+
+        public string LocalizedName => LocalizationService.TranslateShiftName(Name);
+        public string LocalizedTargetGroup => LocalizationService.TranslateGroupName(TargetGroup);
     }
 
     public class EmployeeShiftSchedule
     {
         public int Id { get; set; }
         public string UserId { get; set; }
+        public string EmployeeName { get; set; }
         public int ShiftId { get; set; }
         public string ShiftName { get; set; }
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public string Description { get; set; }
+
+        public string LocalizedEmployeeName => LocalizationService.TranslateEmployeeName(EmployeeName, UserId);
+        public string LocalizedShiftName => LocalizationService.TranslateShiftName(ShiftName);
     }
 
     public class LeaveRecord
@@ -148,5 +155,110 @@ namespace ZkPdksApp
         public string CompanyPhone { get; set; } // Şirket / Kurumsal Hat
         public string HireDate { get; set; }  // İşe Giriş / Aktif Olma Tarihi
         public string LeaveDate { get; set; } // İşten Ayrılış / Pasif Olma Tarihi
+
+        // Dil Bağımsız Hesaplama Bayrakları
+        public bool IsHoliday { get; set; }
+        public string HolidayName { get; set; }
+        public bool IsWeekend { get; set; }
+        public bool IsSinglePunch { get; set; }
+        public bool IsUnderThreshold { get; set; }
+        public bool IsLimitExceeded { get; set; }
+        public bool IsOvertimeDay { get; set; }
+        public double WeeklyLimitMax { get; set; }
+        public double MonthlyLimitMax { get; set; }
+
+        public bool IsIrregular =>
+            IsSinglePunch || LateMinutes > 0 || EarlyLeaveMinutes > 0 || ActualLastOut == "-" ||
+            (!string.IsNullOrEmpty(Status) && (Status.Contains("Düzensiz") || Status.Contains("Çıkış Yok") || Status.Contains("Tek Basım")));
+
+        public string LocalizedEmployeeName => LocalizationService.TranslateEmployeeName(EmployeeName, UserId);
+        public string LocalizedGroupName => LocalizationService.TranslateGroupName(GroupName);
+        public string LocalizedEmploymentType => LocalizationService.TranslateEmploymentType(EmploymentType);
+        public string LocalizedEmployeeStatus => LocalizationService.TranslateEmployeeStatus(EmployeeStatus);
+        public string LocalizedShiftName => LocalizationService.TranslateShiftName(ShiftName);
+
+        public string LocalizedDayType
+        {
+            get
+            {
+                if (IsHoliday)
+                {
+                    string baseHol = LocalizationService.Get("DayType_PublicHoliday");
+                    return string.IsNullOrWhiteSpace(HolidayName) ? baseHol : $"{baseHol} ({HolidayName})";
+                }
+                if (IsWeekend)
+                {
+                    return LocalizationService.Get("DayType_Weekend");
+                }
+                return LocalizationService.Get("DayType_Weekday");
+            }
+        }
+
+        public string LocalizedStatus
+        {
+            get
+            {
+                string minUnit = LocalizationService.Get("Unit_Minute");
+                string baseText;
+
+                if (IsSinglePunch)
+                {
+                    baseText = string.Format(LocalizationService.Get("StatusFmt_SinglePunch"), FormatHoursToHourMinute(MissingWorkHours > 0 ? MissingWorkHours : 8.0));
+                }
+                else if (IsLimitExceeded)
+                {
+                    baseText = string.Format(LocalizationService.Get("StatusFmt_LimitExceeded"), ApprovedOvertimeDisplay, RejectedOvertimeDisplay);
+                }
+                else if (IsOvertimeDay)
+                {
+                    if (IsHoliday && !string.IsNullOrWhiteSpace(HolidayName))
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_HolidayWork"), HolidayName);
+                    else
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_DayTypeOvertime"), LocalizedDayType);
+                }
+                else if (IsUnderThreshold)
+                {
+                    if (IsHoliday && !string.IsNullOrWhiteSpace(HolidayName))
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_HolidayUnderThreshold"), HolidayName);
+                    else
+                        baseText = LocalizationService.Get("Status_UnderThreshold");
+                }
+                else if (IsHoliday && NetWorkHours > 0)
+                {
+                    baseText = string.Format(LocalizationService.Get("StatusFmt_HolidayOnly"), !string.IsNullOrWhiteSpace(HolidayName) ? HolidayName : LocalizationService.Get("DayType_PublicHoliday"));
+                }
+                else if (LateMinutes > 0 || EarlyLeaveMinutes > 0 || MissingWorkHours > 0)
+                {
+                    string missStr = FormatHoursToHourMinute(MissingWorkHours);
+                    if (LateMinutes > 0 && EarlyLeaveMinutes > 0)
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_IrregularLateEarly"), LateMinutes, minUnit, missStr);
+                    else if (LateMinutes > 0)
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_IrregularLate"), LateMinutes, minUnit, missStr);
+                    else if (EarlyLeaveMinutes > 0)
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_IrregularEarly"), EarlyLeaveMinutes, minUnit, missStr);
+                    else
+                        baseText = string.Format(LocalizationService.Get("StatusFmt_MissingWork"), missStr);
+                }
+                else
+                {
+                    baseText = LocalizationService.Get("Status_FullShift");
+                }
+
+                if (ExcessBreakMinutes > 0)
+                {
+                    baseText += string.Format(LocalizationService.Get("StatusTag_ExcessBreak"), ExcessBreakMinutes, minUnit);
+                }
+                if (WeeklyLimitMax > 0)
+                {
+                    baseText += string.Format(LocalizationService.Get("StatusTag_WeeklyLimit"), FormatHoursToHourMinute(WeeklyLimitMax));
+                }
+                if (MonthlyLimitMax > 0)
+                {
+                    baseText += string.Format(LocalizationService.Get("StatusTag_MonthlyLimit"), FormatHoursToHourMinute(MonthlyLimitMax));
+                }
+
+                return baseText;
+            }
+        }
     }
 }

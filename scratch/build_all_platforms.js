@@ -12,14 +12,26 @@ if (!fs.existsSync(distBase)) {
 
 const platforms = ['x86', 'x64', 'ARM64', 'AnyCPU'];
 
+function copyDirRecursive(src, dest) {
+    if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+    for (const entry of fs.readdirSync(src)) {
+        const srcPath = path.join(src, entry);
+        const destPath = path.join(dest, entry);
+        if (fs.statSync(srcPath).isDirectory()) {
+            copyDirRecursive(srcPath, destPath);
+        } else if (path.extname(entry).toLowerCase() === '.dll') {
+            fs.copyFileSync(srcPath, destPath);
+        }
+    }
+}
+
 function cleanAndPackage(sourceDir, targetDir) {
-    if (!fs.existsSync(targetDir)) {
-        fs.mkdirSync(targetDir, { recursive: true });
+    if (fs.existsSync(targetDir)) {
+        fs.rmSync(targetDir, { recursive: true, force: true });
     }
+    fs.mkdirSync(targetDir, { recursive: true });
     const dllerDir = path.join(targetDir, 'dller');
-    if (!fs.existsSync(dllerDir)) {
-        fs.mkdirSync(dllerDir, { recursive: true });
-    }
+    fs.mkdirSync(dllerDir, { recursive: true });
 
     const items = fs.readdirSync(sourceDir);
     for (const item of items) {
@@ -28,35 +40,17 @@ function cleanAndPackage(sourceDir, targetDir) {
 
         if (stat.isDirectory()) {
             if (item === 'x86' || item === 'x64') {
-                const destSub = path.join(dllerDir, item);
-                if (!fs.existsSync(destSub)) fs.mkdirSync(destSub, { recursive: true });
-                const subFiles = fs.readdirSync(srcPath);
-                for (const sf of subFiles) {
-                    fs.copyFileSync(path.join(srcPath, sf), path.join(destSub, sf));
-                }
+                copyDirRecursive(srcPath, path.join(dllerDir, item));
             } else if (item === 'dller') {
-                // If already has dller, copy its content
-                const subFiles = fs.readdirSync(srcPath);
-                for (const sf of subFiles) {
-                    const srcSf = path.join(srcPath, sf);
-                    const destSf = path.join(dllerDir, sf);
-                    if (fs.statSync(srcSf).isDirectory()) {
-                        if (!fs.existsSync(destSf)) fs.mkdirSync(destSf, { recursive: true });
-                        for (const ssf of fs.readdirSync(srcSf)) {
-                            fs.copyFileSync(path.join(srcSf, ssf), path.join(destSf, ssf));
-                        }
-                    } else {
-                        fs.copyFileSync(srcSf, destSf);
-                    }
-                }
+                copyDirRecursive(srcPath, dllerDir);
             }
         } else {
             const ext = path.extname(item).toLowerCase();
             if (ext === '.dll') {
                 fs.copyFileSync(srcPath, path.join(dllerDir, item));
-            } else if (ext === '.exe' || ext === '.config' || ext === '.pdb' || ext === '.db') {
-                // Only keep main exe, config
-                if (item.startsWith('ZkPdksApp.')) {
+            } else if (ext === '.exe' || ext === '.config') {
+                // Only keep main exe and exe.config in root (never .pdb, .db, or Logs)
+                if (item.startsWith('ZkPdksApp.') && !item.endsWith('.pdb')) {
                     fs.copyFileSync(srcPath, path.join(targetDir, item));
                 }
             }
@@ -69,6 +63,16 @@ for (const platform of platforms) {
     console.log(`BUILDING: Configuration=Release, Platform=${platform}`);
     console.log(`========================================`);
     try {
+        // Clear target bin folder before Rebuild so stale DLL copies (e.g. dller/x86/*) never persist
+        const candidateBinDirs = platform === 'AnyCPU'
+            ? [`C:\\Users\\SaidNurs\\Desktop\\v5\\zkteco\\bin\\Release\\net48`]
+            : [`C:\\Users\\SaidNurs\\Desktop\\v5\\zkteco\\bin\\${platform}\\Release\\net48`];
+        for (const d of candidateBinDirs) {
+            if (fs.existsSync(d)) {
+                fs.rmSync(d, { recursive: true, force: true });
+            }
+        }
+
         const cmd = `"${msbuild}" "${projectPath}" /p:Configuration=Release /p:Platform=${platform} /t:Rebuild /verbosity:minimal`;
         execSync(cmd, { stdio: 'inherit' });
 

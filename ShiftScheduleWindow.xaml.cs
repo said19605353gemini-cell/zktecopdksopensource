@@ -17,7 +17,36 @@ namespace ZkPdksApp
             Schedules = new ObservableCollection<EmployeeShiftSchedule>();
             dgSchedules.ItemsSource = Schedules;
 
+            ApplyLocalization();
             LoadData();
+        }
+
+        private void ApplyLocalization()
+        {
+            Title = LocalizationService.Get("SchWin_Title");
+            if (txtHeaderTitle != null) txtHeaderTitle.Text = LocalizationService.Get("SchWin_Header");
+            if (txtHeaderSub != null) txtHeaderSub.Text = LocalizationService.Get("SchWin_Sub");
+            if (txtFormTitle != null) txtFormTitle.Text = LocalizationService.Get("SchWin_FormTitle");
+            if (lblEmp != null) lblEmp.Text = LocalizationService.Get("SchWin_LblEmp");
+            if (lblShift != null) lblShift.Text = LocalizationService.Get("SchWin_LblShift");
+            if (lblStart != null) lblStart.Text = LocalizationService.Get("SchWin_LblStart");
+            if (lblEnd != null) lblEnd.Text = LocalizationService.Get("SchWin_LblEnd");
+            if (txtDesc != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtDesc, LocalizationService.Get("SchWin_HintDesc"));
+            if (btnClear != null) btnClear.Content = LocalizationService.Get("EmpWin_BtnClear");
+            if (btnDelete != null) btnDelete.Content = LocalizationService.Get("EmpWin_BtnDelete");
+            if (btnSave != null) btnSave.Content = LocalizationService.Get("EmpWin_BtnSave");
+            if (txtListTitle != null) txtListTitle.Text = LocalizationService.Get("SchWin_ListTitle");
+
+            if (dgSchedules != null && dgSchedules.Columns.Count >= 7)
+            {
+                dgSchedules.Columns[0].Header = LocalizationService.Get("Col_Id");
+                dgSchedules.Columns[1].Header = LocalizationService.Get("SchCol_EmpId");
+                dgSchedules.Columns[2].Header = LocalizationService.Get("SchCol_EmpName");
+                dgSchedules.Columns[3].Header = LocalizationService.Get("SchCol_Shift");
+                dgSchedules.Columns[4].Header = LocalizationService.Get("SchCol_Start");
+                dgSchedules.Columns[5].Header = LocalizationService.Get("SchCol_End");
+                dgSchedules.Columns[6].Header = LocalizationService.Get("SchCol_Desc");
+            }
         }
 
         private void LoadData()
@@ -38,8 +67,7 @@ namespace ZkPdksApp
         private void LoadSchedules()
         {
             Schedules.Clear();
-            var list = dbService.GetAllShiftSchedules();
-            foreach (var item in list)
+            foreach (var item in dbService.GetAllShiftSchedules())
             {
                 Schedules.Add(item);
             }
@@ -55,13 +83,13 @@ namespace ZkPdksApp
 
             if (cbShift.SelectedValue == null)
             {
-                MessageBox.Show("Lütfen uygulanacak vardiyayı seçiniz.", "Uyarı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LocalizationService.Get("SchMsg_SelectShift"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             if (!dpStartDate.SelectedDate.HasValue)
             {
-                MessageBox.Show("Lütfen başlangıç tarihini seçiniz.", "Uyarı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LocalizationService.Get("SchMsg_SelectStart"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -130,6 +158,14 @@ namespace ZkPdksApp
                 dpEndDate.SelectedDate = selected.EndDate;
                 txtDesc.Text = selected.Description;
             }
+        }
+
+        private void BtnHelp_Click(object sender, RoutedEventArgs e)
+        {
+            HelpInfoWindow.ShowHelp(this,
+                LocalizationService.Get("SchHelpTitle_Main"),
+                LocalizationService.Get("SchHelpDesc_Main"),
+                LocalizationService.Get("HelpTip_ShiftSchedule"));
         }
     }
 }

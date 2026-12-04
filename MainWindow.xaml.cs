@@ -16,9 +16,12 @@ namespace ZkPdksApp
     {
         public string UserId { get; set; }
         public string UserName { get; set; }
+        public string TcNo { get; set; }
         public string InOutMode { get; set; }
         public string LogTime { get; set; }
         public string VerifyMode { get; set; }
+
+        public string LocalizedUserName => LocalizationService.TranslateEmployeeName(UserName, UserId);
 
         public string LocalizedInOutMode
         {
@@ -26,12 +29,12 @@ namespace ZkPdksApp
             {
                 if (string.IsNullOrEmpty(InOutMode)) return "";
                 string s = InOutMode.Trim().ToLowerInvariant();
-                if (s == "giriş" || s == "in" || s == "check-in") return LocalizationService.Get("Punch_In");
-                if (s == "çıkış" || s == "out" || s == "check-out") return LocalizationService.Get("Punch_Out");
-                if (s.Contains("mola") && s.Contains("çıkış")) return LocalizationService.Get("Punch_BreakOut");
-                if (s.Contains("mola") && (s.Contains("dönüş") || s.Contains("giriş"))) return LocalizationService.Get("Punch_BreakIn");
-                if (s.Contains("mesai") && s.Contains("giriş")) return LocalizationService.Get("Punch_OtIn");
-                if (s.Contains("mesai") && s.Contains("çıkış")) return LocalizationService.Get("Punch_OtOut");
+                if (s == "0" || s == "giriş" || s == "in" || s == "check-in") return LocalizationService.Get("Punch_In");
+                if (s == "1" || s == "çıkış" || s == "out" || s == "check-out") return LocalizationService.Get("Punch_Out");
+                if (s == "2" || (s.Contains("mola") && s.Contains("çıkış"))) return LocalizationService.Get("Punch_BreakOut");
+                if (s == "3" || (s.Contains("mola") && (s.Contains("dönüş") || s.Contains("giriş")))) return LocalizationService.Get("Punch_BreakIn");
+                if (s == "4" || (s.Contains("mesai") && s.Contains("giriş"))) return LocalizationService.Get("Punch_OtIn");
+                if (s == "5" || (s.Contains("mesai") && s.Contains("çıkış"))) return LocalizationService.Get("Punch_OtOut");
                 return InOutMode;
             }
         }
@@ -59,6 +62,17 @@ namespace ZkPdksApp
         public ObservableCollection<AttendanceLogModel> FilteredLogList { get; set; }
         public ObservableCollection<ShiftAttendanceResult> ReportList { get; set; }
         public ObservableCollection<ShiftAttendanceResult> SingleEmpDailyList { get; set; }
+
+        public ObservableCollection<ShiftAttendanceResult> PagedReportList { get; set; }
+        public ObservableCollection<AttendanceLogModel> PagedLogList { get; set; }
+        public ObservableCollection<ShiftAttendanceResult> PagedSingleEmpDailyList { get; set; }
+
+        private int reportPageSize = 50;
+        private int reportCurrentPage = 1;
+        private int logsPageSize = 50;
+        private int logsCurrentPage = 1;
+        private int empDailyPageSize = 50;
+        private int empDailyCurrentPage = 1;
         private List<Employee> currentEmployees = new List<Employee>();
         private List<ShiftRule> currentShifts = new List<ShiftRule>();
         private List<EmployeeShiftSchedule> currentShiftSchedules = new List<EmployeeShiftSchedule>();
@@ -83,17 +97,21 @@ namespace ZkPdksApp
                 ReportList = new ObservableCollection<ShiftAttendanceResult>();
                 SingleEmpDailyList = new ObservableCollection<ShiftAttendanceResult>();
 
-                if (dgLogs != null) dgLogs.ItemsSource = FilteredLogList;
-                if (dgMonthlyReport != null) dgMonthlyReport.ItemsSource = ReportList;
-                if (dgEmpDailyDetails != null) dgEmpDailyDetails.ItemsSource = SingleEmpDailyList;
+                PagedReportList = new ObservableCollection<ShiftAttendanceResult>();
+                PagedLogList = new ObservableCollection<AttendanceLogModel>();
+                PagedSingleEmpDailyList = new ObservableCollection<ShiftAttendanceResult>();
+
+                if (dgLogs != null) dgLogs.ItemsSource = PagedLogList;
+                if (dgMonthlyReport != null) dgMonthlyReport.ItemsSource = PagedReportList;
+                if (dgEmpDailyDetails != null) dgEmpDailyDetails.ItemsSource = PagedSingleEmpDailyList;
 
                 dbService = new DatabaseService();
                 zkService = new ZkService();
 
+                RestoreSavedLanguageAndCountry(skipCalculation: true);
                 InitDateComboboxes();
                 SyncCalendarToLatestLogDate(false);
                 RefreshAllData();
-                RestoreSavedLanguageAndCountry();
 
                 // RTC saat takip timer'ı
                 rtcTimer = new DispatcherTimer();
@@ -121,18 +139,16 @@ namespace ZkPdksApp
             PopulateMonthCombobox(DateTime.Now.Month);
 
             // Yıl ve Ay Değişiminde Otomatik Rapor Hesaplama Handler'ı
-            cbReportYear.SelectionChanged += CbReportDate_SelectionChanged;
-            cbReportMonth.SelectionChanged += CbReportDate_SelectionChanged;
-
             // Varsayılan Başlangıç ve Bitiş Tarihleri (Bugün)
             if (dpStartDate != null) dpStartDate.SelectedDate = DateTime.Today;
             if (dpEndDate != null) dpEndDate.SelectedDate = DateTime.Today;
 
-            // Eğer veritabanında daha önce kaydedilmiş loglar varsa takvimi son hareket tarihine göre güncelle
-            SyncCalendarToLatestLogDate(false);
-
             LoadGroupFilter();
             LoadEmploymentTypeFilter();
+
+            // Yıl ve Ay Değişiminde Otomatik Rapor Hesaplama Handler'larını en son bağla
+            cbReportYear.SelectionChanged += CbReportDate_SelectionChanged;
+            cbReportMonth.SelectionChanged += CbReportDate_SelectionChanged;
         }
 
         public void SyncCalendarToLatestLogDate(bool triggerCalculation = true)
@@ -170,8 +186,8 @@ namespace ZkPdksApp
             if (latestDate.HasValue)
             {
                 SyncCalendarToLatestLogDate(true);
-                MessageBox.Show($"Takvim en son hareket verisi olan döneme ({latestDate.Value:yyyy / MMMM}) ayarlandı ve rapor hesaplandı.", 
-                    "Dönem Güncellendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_LatestPeriodSynced"), latestDate.Value), 
+                    LocalizationService.Get("MsgTitle_PeriodUpdated"), MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else
             {
@@ -214,31 +230,28 @@ namespace ZkPdksApp
                     bool setOk = zkService.SetDeviceTime(targetTime);
                     UpdateDeviceTimeDisplay();
                     deviceSyncMsg = setOk 
-                        ? "\n• ZKTeco cihaz saati de güncellendi."
-                        : "\n• ZKTeco cihaz saati güncellenemedi.";
+                        ? LocalizationService.Get("Msg_DeviceTimeSyncedAdded")
+                        : LocalizationService.Get("Msg_DeviceTimeSyncFailedAdded");
                 }
 
                 var country = HolidayService.GetCurrentCountry();
                 if (timeResult.IsFromInternet)
                 {
-                    MessageBox.Show($"{country.Flag} {country.Name} Canlı Tarih & Saati İnternetten Alındı:\n" +
-                                    $"• Tarih / Saat: {targetTime:dd.MM.yyyy HH:mm:ss} ({country.TimeZoneId})\n" +
-                                    $"• Takvim {targetTime:yyyy / MMMM} dönemine odaklandı.{deviceSyncMsg}", 
-                                    "İnternet Saat ve Takvim Senkronizasyonu", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(
+                        string.Format(LocalizationService.Get("Msg_InternetTimeSuccess"), country.Flag, country.LocalizedName, targetTime, country.TimeZoneId, deviceSyncMsg),
+                        LocalizationService.Get("MsgTitle_ClockSynced"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else
                 {
-                    MessageBox.Show($"DİKKAT: İnternet bağlantısı kurulamadı veya zaman sunucusu yanıt vermedi!\n\n" +
-                                    $"Güvenlik amacıyla BİLGİSAYARINIZIN SİSTEM SAATİ KULLANILDI:\n" +
-                                    $"• Bilgisayar Saati: {targetTime:dd.MM.yyyy HH:mm:ss}\n" +
-                                    $"• Takvim ve cihaz saati bilgisayar saatine göre ayarlandı.{deviceSyncMsg}", 
-                                    "İnternet Yok - Bilgisayar Saati Kullanıldı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(
+                        string.Format(LocalizationService.Get("Msg_InternetTimeFallback"), targetTime, deviceSyncMsg),
+                        LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnSyncInternetTime_Click", ex);
-                MessageBox.Show("Saat alınırken hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -266,13 +279,14 @@ namespace ZkPdksApp
 
                 var country = HolidayService.GetCurrentCountry();
                 int count = holidays?.Count ?? 0;
-                MessageBox.Show($"{year} yılı için {country.Flag} {country.Name} resmi tatilleri başarıyla internetten çekildi ve güncellendi ({count} tatil günü).", 
-                    "Tatiller Güncellendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(
+                    string.Format(LocalizationService.Get("Msg_HolidaysFetchedFmt"), year, country.Flag, country.LocalizedName, count),
+                    LocalizationService.Get("MsgTitle_HolidaysUpdated"), MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnRefreshHolidays_Click", ex);
-                MessageBox.Show("Resmi tatiller çekilirken bir hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -327,7 +341,7 @@ namespace ZkPdksApp
         }
 
         
-        private void RestoreSavedLanguageAndCountry()
+        private void RestoreSavedLanguageAndCountry(bool skipCalculation = false)
         {
             try
             {
@@ -391,7 +405,10 @@ namespace ZkPdksApp
                 }
 
                 ApplyLocalization();
-                CalculateShiftReport();
+                if (!skipCalculation)
+                {
+                    CalculateShiftReport();
+                }
             }
             catch (Exception ex)
             {
@@ -452,7 +469,9 @@ namespace ZkPdksApp
         {
             try
             {
-                // Üst Bar Butonları
+                // Üst Bar & Grup Başlıkları
+                if (lblSecDeviceActions != null) lblSecDeviceActions.Text = LocalizationService.Get("Sec_DeviceActions");
+                if (lblSecManagement != null) lblSecManagement.Text = LocalizationService.Get("Sec_Management");
                 if (btnConnect != null) btnConnect.Content = LocalizationService.Get("Connect");
                 if (btnGetLogs != null) btnGetLogs.Content = LocalizationService.Get("GetLogs");
                 if (btnSyncDeviceTime != null) btnSyncDeviceTime.Content = LocalizationService.Get("SyncDeviceTime");
@@ -487,14 +506,16 @@ namespace ZkPdksApp
                 if (lblGroup != null) lblGroup.Text = LocalizationService.Get("Group");
                 if (lblType != null) lblType.Text = LocalizationService.Get("Type");
                 if (lblStatus != null) lblStatus.Text = LocalizationService.Get("Status");
+                if (lblLogAction != null) lblLogAction.Text = LocalizationService.Get("LblActionType");
+                if (lblLogVerify != null) lblLogVerify.Text = LocalizationService.Get("LblVerifyType");
 
                 if (txtBtnToday != null) txtBtnToday.Text = LocalizationService.Get("BtnToday");
                 if (chkUseDateRange != null) chkUseDateRange.Content = LocalizationService.Get("ChkUseDateRange");
                 if (txtBtnLatestPeriod != null) txtBtnLatestPeriod.Text = LocalizationService.Get("BtnLatestPeriod");
                 UpdateCountryButtonLabels();
-                // Handled by UpdateCountryButtonLabels
                 if (btnCalculate != null) btnCalculate.Content = LocalizationService.Get("BtnCalculate");
                 if (txtBtnClearFilters != null) txtBtnClearFilters.Text = LocalizationService.Get("BtnClearFilters");
+                if (txtBtnClearLogFilters != null) txtBtnClearLogFilters.Text = LocalizationService.Get("BtnClearFilters");
                 if (btnExportMonthly != null) btnExportMonthly.Content = LocalizationService.Get("BtnExportMonthly");
                 if (btnExportDaily != null) btnExportDaily.Content = LocalizationService.Get("BtnExportDaily");
                 if (btnRefreshDb != null) btnRefreshDb.Content = LocalizationService.Get("BtnRefreshDb");
@@ -502,8 +523,20 @@ namespace ZkPdksApp
                 if (btnExportEmpDetail != null) btnExportEmpDetail.Content = LocalizationService.Get("BtnExportEmpDetail");
                 if (btnRefreshEmpDetail != null) btnRefreshEmpDetail.Content = LocalizationService.Get("BtnRefreshEmpDetail");
 
-                // Personel Kartı Etiketleri
+                // Personel Kartı Etiketleri (Tab 3)
                 if (lblInspectEmp != null) lblInspectEmp.Text = LocalizationService.Get("InspectEmp");
+                if (lblCardHeaderIdentity != null) lblCardHeaderIdentity.Text = LocalizationService.Get("Card_HeaderIdentity");
+                if (lblCardTcNo != null) lblCardTcNo.Text = LocalizationService.Get("Card_TcNo");
+                if (lblCardEmpType != null) lblCardEmpType.Text = LocalizationService.Get("Card_EmpType");
+                if (lblCardGroup != null) lblCardGroup.Text = LocalizationService.Get("Card_Group");
+                if (lblCardDept != null) lblCardDept.Text = LocalizationService.Get("Card_Dept");
+                if (lblCardTitle != null) lblCardTitle.Text = LocalizationService.Get("Card_Title");
+                if (lblCardCompanyBranch != null) lblCardCompanyBranch.Text = LocalizationService.Get("Card_CompanyBranch");
+                if (lblCardRfid != null) lblCardRfid.Text = LocalizationService.Get("Card_Rfid");
+                if (lblCardPhone != null) lblCardPhone.Text = LocalizationService.Get("Card_Phone");
+                if (lblCardCompanyPhone != null) lblCardCompanyPhone.Text = LocalizationService.Get("Card_CompanyPhone");
+                if (lblCardStatus != null) lblCardStatus.Text = LocalizationService.Get("Card_Status");
+
                 if (lblEmpSummaryTitle != null) lblEmpSummaryTitle.Text = LocalizationService.Get("EmpSummaryTitle");
                 if (lblWorkedDays != null) lblWorkedDays.Text = LocalizationService.Get("WorkedDays");
                 if (lblTotalNet != null) lblTotalNet.Text = LocalizationService.Get("TotalNet");
@@ -521,6 +554,9 @@ namespace ZkPdksApp
                 if (txtSearchName != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtSearchName, LocalizationService.Get("SearchName"));
                 if (txtSearchTc != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtSearchTc, LocalizationService.Get("SearchTc"));
                 if (txtLogSearchUser != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtLogSearchUser, LocalizationService.Get("SearchName"));
+                if (txtLogSearchTc != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtLogSearchTc, LocalizationService.Get("SearchTc"));
+                if (txtCardSearchName != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtCardSearchName, LocalizationService.Get("Card_SearchNameHint"));
+                if (txtCardSearchTc != null) MaterialDesignThemes.Wpf.HintAssist.SetHint(txtCardSearchTc, LocalizationService.Get("Card_SearchTcHint"));
 
                 // Gün Tipi ComboBox Öğelerini Güncelle
                 if (cbReportDayFilter != null && cbReportDayFilter.Items.Count >= 7)
@@ -543,8 +579,8 @@ namespace ZkPdksApp
                     ((System.Windows.Controls.ComboBoxItem)cbReportStatusFilter.Items[3]).Content = LocalizationService.Get("Status_OnLeave");
                 }
 
-                // Log Tipi ve Doğrulama ComboBox Öğelerini Güncelle
-                if (cbLogTypeFilter != null && cbLogTypeFilter.Items.Count >= 6)
+                // Log Tipi (7 Öğe!) ve Doğrulama ComboBox Öğelerini Güncelle
+                if (cbLogTypeFilter != null && cbLogTypeFilter.Items.Count >= 7)
                 {
                     ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[0]).Content = LocalizationService.Get("LogType_All");
                     ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[1]).Content = LocalizationService.Get("LogType_In");
@@ -552,6 +588,7 @@ namespace ZkPdksApp
                     ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[3]).Content = LocalizationService.Get("LogType_BreakIn");
                     ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[4]).Content = LocalizationService.Get("LogType_BreakOut");
                     ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[5]).Content = LocalizationService.Get("LogType_OtIn");
+                    ((System.Windows.Controls.ComboBoxItem)cbLogTypeFilter.Items[6]).Content = LocalizationService.Get("LogType_OtOut");
                 }
 
                 if (cbLogVerifyFilter != null && cbLogVerifyFilter.Items.Count >= 5)
@@ -568,7 +605,7 @@ namespace ZkPdksApp
                 if (txtBtnDeviceSyncConfig != null) txtBtnDeviceSyncConfig.Text = LocalizationService.Get("BtnDeviceSyncConfig");
                 if (activeDeviceSyncConfigWindow != null) activeDeviceSyncConfigWindow.ApplyLocalization();
 
-                // Grup ve Tür filtrelerinin ilk elemanını güncelle
+                // Grup ve Tür filtrelerini çevirili olarak yenile
                 LoadGroupFilter();
                 LoadEmploymentTypeFilter();
 
@@ -576,8 +613,37 @@ namespace ZkPdksApp
                 int currentMonthIdx = cbReportMonth?.SelectedIndex ?? 0;
                 PopulateMonthCombobox(currentMonthIdx);
 
-                // KPI Kartı Personel ve Hareket Sayısı Güncelle
+                // Sayfalama Etiketleri & ToolTipler
+                string pageSizeLabel = LocalizationService.Get("PageSizeLabel");
+                if (lblPageSizeReport != null) lblPageSizeReport.Text = pageSizeLabel;
+                if (lblPageSizeLogs != null) lblPageSizeLogs.Text = pageSizeLabel;
+                if (lblPageSizeEmp != null) lblPageSizeEmp.Text = pageSizeLabel;
+
+                string tipFirst = LocalizationService.Get("Tip_FirstPage");
+                string tipPrev = LocalizationService.Get("Tip_PrevPage");
+                string tipNext = LocalizationService.Get("Tip_NextPage");
+                string tipLast = LocalizationService.Get("Tip_LastPage");
+                if (btnFirstPageReport != null) btnFirstPageReport.ToolTip = tipFirst;
+                if (btnPrevPageReport != null) btnPrevPageReport.ToolTip = tipPrev;
+                if (btnNextPageReport != null) btnNextPageReport.ToolTip = tipNext;
+                if (btnLastPageReport != null) btnLastPageReport.ToolTip = tipLast;
+                if (btnFirstPageLogs != null) btnFirstPageLogs.ToolTip = tipFirst;
+                if (btnPrevPageLogs != null) btnPrevPageLogs.ToolTip = tipPrev;
+                if (btnNextPageLogs != null) btnNextPageLogs.ToolTip = tipNext;
+                if (btnLastPageLogs != null) btnLastPageLogs.ToolTip = tipLast;
+                if (btnFirstPageEmp != null) btnFirstPageEmp.ToolTip = tipFirst;
+                if (btnPrevPageEmp != null) btnPrevPageEmp.ToolTip = tipPrev;
+                if (btnNextPageEmp != null) btnNextPageEmp.ToolTip = tipNext;
+                if (btnLastPageEmp != null) btnLastPageEmp.ToolTip = tipLast;
+                if (btnClearLogDate != null) btnClearLogDate.ToolTip = LocalizationService.Get("Tip_ClearDate");
+
+                UpdateReportPagination();
+                UpdateLogsPagination();
+                UpdateEmpDailyPagination();
+
+                // KPI Kartı Güncelle
                 if (txtEmpCount != null) txtEmpCount.Text = $"{currentEmployees.Count} {LocalizationService.Get("Unit_Person")}";
+                if (txtStatus != null && LogList != null) txtStatus.Text = string.Format(LocalizationService.Get("Unit_PassCount"), LogList.Count);
                 if (zkService != null && zkService.IsConnected)
                 {
                     txtConnectionStatus.Text = LocalizationService.Get("Conn_Active");
@@ -585,11 +651,20 @@ namespace ZkPdksApp
                 else
                 {
                     txtConnectionStatus.Text = LocalizationService.Get("Conn_NoConnection");
-                    txtDeviceTime.Text = LocalizationService.Get("Conn_NoConnection");
                 }
-
+                UpdateDeviceTimeDisplay();
                 UpdateSummaryCards();
                 ApplyLogFilters();
+
+                if (cbSelectedEmployeeCard != null)
+                {
+                    cbSelectedEmployeeCard.Items.Refresh();
+                }
+                UpdateSingleEmployeeDetailsView();
+
+                if (dgLogs != null) dgLogs.Items.Refresh();
+                if (dgMonthlyReport != null) dgMonthlyReport.Items.Refresh();
+                if (dgEmpDailyDetails != null) dgEmpDailyDetails.Items.Refresh();
             }
             catch (Exception ex)
             {
@@ -608,26 +683,10 @@ namespace ZkPdksApp
             // 0 - Tüm Aylar
             cbReportMonth.Items.Add(LocalizationService.Get("Month_All"));
 
-            // 1..12 Aylar (aktif dildeki kültür adına göre formatlanır)
-            System.Globalization.CultureInfo ci;
-            try
-            {
-                string lang = LocalizationService.CurrentLanguage?.ToLowerInvariant() ?? "tr";
-                string cultureName = lang == "en" ? "en-US" : (lang == "de" ? "de-DE" : (lang == "ru" ? "ru-RU" : (lang == "ar" ? "ar-SA" : (lang == "zh" ? "zh-CN" : (lang == "es" ? "es-ES" : (lang == "fr" ? "fr-FR" : (lang == "ku" ? "ku-TR" : "tr-TR")))))));
-                ci = new System.Globalization.CultureInfo(cultureName);
-            }
-            catch
-            {
-                ci = System.Globalization.CultureInfo.CurrentCulture;
-            }
-
+            // 1..12 Aylar (LocalizationService üzerinden her 9 dilde garantili)
             for (int m = 1; m <= 12; m++)
             {
-                string monthName = ci.DateTimeFormat.GetMonthName(m);
-                if (!string.IsNullOrEmpty(monthName))
-                {
-                    monthName = char.ToUpper(monthName[0]) + monthName.Substring(1);
-                }
+                string monthName = LocalizationService.GetMonthName(m);
                 cbReportMonth.Items.Add($"{m} - {monthName}");
             }
 
@@ -684,14 +743,15 @@ namespace ZkPdksApp
                     dgMonthlyReport.Columns[31].Header = LocalizationService.Get("Col_AttendanceStatus");
                 }
 
-                // dgLogs (5 Sütun)
-                if (dgLogs != null && dgLogs.Columns.Count >= 5)
+                // dgLogs (6 Sütun)
+                if (dgLogs != null && dgLogs.Columns.Count >= 6)
                 {
                     dgLogs.Columns[0].Header = LocalizationService.Get("Col_LogUserId");
                     dgLogs.Columns[1].Header = LocalizationService.Get("Col_LogUserName");
-                    dgLogs.Columns[2].Header = LocalizationService.Get("Col_LogAction");
-                    dgLogs.Columns[3].Header = LocalizationService.Get("Col_LogTime");
-                    dgLogs.Columns[4].Header = LocalizationService.Get("Col_LogVerify");
+                    dgLogs.Columns[2].Header = LocalizationService.Get("Col_Tc");
+                    dgLogs.Columns[3].Header = LocalizationService.Get("Col_LogAction");
+                    dgLogs.Columns[4].Header = LocalizationService.Get("Col_LogTime");
+                    dgLogs.Columns[5].Header = LocalizationService.Get("Col_LogVerify");
                 }
 
                 // dgEmpDailyDetails (18 Sütun)
@@ -785,47 +845,68 @@ namespace ZkPdksApp
         private void LoadGroupFilter()
         {
             if (cbReportGroup == null) return;
-            string selected = cbReportGroup.SelectedItem?.ToString();
+            cbReportGroup.SelectionChanged -= CbReportGroup_SelectionChanged;
+
+            int prevIdx = cbReportGroup.SelectedIndex;
+            string prevCanon = prevIdx > 0 ? LocalizationService.CanonicalGroupName(cbReportGroup.SelectedItem?.ToString()) : null;
+
             cbReportGroup.Items.Clear();
             cbReportGroup.Items.Add(LocalizationService.Get("FilterAllGroups"));
-            
+
             var groups = dbService.GetAllGroupNames();
+            int matchIdx = 0;
             foreach (var g in groups)
             {
-                if (!cbReportGroup.Items.Contains(g))
-                    cbReportGroup.Items.Add(g);
+                string disp = LocalizationService.TranslateGroupName(g);
+                if (!cbReportGroup.Items.Contains(disp))
+                {
+                    cbReportGroup.Items.Add(disp);
+                    if (!string.IsNullOrEmpty(prevCanon) && string.Equals(g.Trim(), prevCanon, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchIdx = cbReportGroup.Items.Count - 1;
+                    }
+                }
             }
 
-            if (!string.IsNullOrEmpty(selected) && cbReportGroup.Items.Contains(selected))
-                cbReportGroup.SelectedItem = selected;
-            else
-                cbReportGroup.SelectedIndex = 0;
+            cbReportGroup.SelectedIndex = matchIdx;
+            cbReportGroup.SelectionChanged += CbReportGroup_SelectionChanged;
         }
 
         private void LoadEmploymentTypeFilter()
         {
             if (cbReportEmploymentTypeFilter == null) return;
-            string selected = cbReportEmploymentTypeFilter.SelectedItem?.ToString();
+            cbReportEmploymentTypeFilter.SelectionChanged -= CbReportEmploymentTypeFilter_SelectionChanged;
+
+            int prevIdx = cbReportEmploymentTypeFilter.SelectedIndex;
+            string prevCanon = prevIdx > 0 ? LocalizationService.CanonicalEmploymentType(cbReportEmploymentTypeFilter.SelectedItem?.ToString()) : null;
+
             cbReportEmploymentTypeFilter.Items.Clear();
             cbReportEmploymentTypeFilter.Items.Add(LocalizationService.Get("FilterAllTypes"));
 
             var types = dbService.GetAllEmploymentTypes();
+            int matchIdx = 0;
             foreach (var t in types)
             {
-                if (!cbReportEmploymentTypeFilter.Items.Contains(t))
-                    cbReportEmploymentTypeFilter.Items.Add(t);
+                string disp = LocalizationService.TranslateEmploymentType(t);
+                if (!cbReportEmploymentTypeFilter.Items.Contains(disp))
+                {
+                    cbReportEmploymentTypeFilter.Items.Add(disp);
+                    if (!string.IsNullOrEmpty(prevCanon) && string.Equals(t.Trim(), prevCanon, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchIdx = cbReportEmploymentTypeFilter.Items.Count - 1;
+                    }
+                }
             }
 
-            if (!string.IsNullOrEmpty(selected) && cbReportEmploymentTypeFilter.Items.Contains(selected))
-                cbReportEmploymentTypeFilter.SelectedItem = selected;
-            else
-                cbReportEmploymentTypeFilter.SelectedIndex = 0;
+            cbReportEmploymentTypeFilter.SelectedIndex = matchIdx;
+            cbReportEmploymentTypeFilter.SelectionChanged += CbReportEmploymentTypeFilter_SelectionChanged;
         }
 
         private void RefreshAllData()
         {
             try
             {
+                dbService.AutoSyncMissingEmployeesFromLogs();
                 currentEmployees = dbService.GetAllEmployees();
                 currentShifts = dbService.GetAllShifts();
                 currentShiftSchedules = dbService.GetAllShiftSchedules();
@@ -857,8 +938,24 @@ namespace ZkPdksApp
                     LogList.Add(log);
                 }
 
-                ApplyLogFilters();
-                CalculateShiftReport();
+                // Sekme sekme talep edildiğinde yükleme yap (Donmayı önlemek için yalnızca aktif sekme işlenir)
+                if (tabLogs != null && tabLogs.IsSelected)
+                {
+                    ApplyLogFilters();
+                }
+                else
+                {
+                    FilteredLogList?.Clear();
+                }
+
+                if (tabReport != null && tabReport.IsSelected)
+                {
+                    CalculateShiftReport();
+                }
+                else if (tabEmpPanel != null && tabEmpPanel.IsSelected)
+                {
+                    UpdateSingleEmployeeDetailsView();
+                }
 
                 if (txtStatus != null) txtStatus.Text = string.Format(LocalizationService.Get("Unit_PassCount"), logs.Count);
             }
@@ -879,20 +976,26 @@ namespace ZkPdksApp
 
             var shiftsToUse = currentShifts;
 
-            string selectedGroup = cbReportGroup?.SelectedItem?.ToString() ?? "Tüm Gruplar";
-            string selectedEmpType = cbReportEmploymentTypeFilter?.SelectedItem?.ToString() ?? "Tüm Türler";
+            string selectedGroup = cbReportGroup?.SelectedItem?.ToString() ?? "";
+            string selectedEmpType = cbReportEmploymentTypeFilter?.SelectedItem?.ToString() ?? "";
             var filteredEmployees = currentEmployees;
 
             // 1. Grup Filtresi (Örn: Üretim, Montaj, Yönetim)
             if (cbReportGroup != null && cbReportGroup.SelectedIndex > 0 && !string.IsNullOrEmpty(selectedGroup))
             {
-                filteredEmployees = filteredEmployees.Where(e => (e.GroupName ?? "Genel").Trim().Equals(selectedGroup.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                string canonicalGrp = LocalizationService.CanonicalGroupName(selectedGroup);
+                filteredEmployees = filteredEmployees.Where(e =>
+                    (e.GroupName ?? "Genel").Trim().Equals(canonicalGrp, StringComparison.OrdinalIgnoreCase) ||
+                    (e.GroupName ?? "Genel").Trim().Equals(selectedGroup.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             }
 
             // 2. İstihdam Türü Filtresi (Örn: Kadrolu, Taşeron, Sözleşmeli)
             if (cbReportEmploymentTypeFilter != null && cbReportEmploymentTypeFilter.SelectedIndex > 0 && !string.IsNullOrEmpty(selectedEmpType))
             {
-                filteredEmployees = filteredEmployees.Where(e => (e.EmploymentType ?? "Kadrolu").Trim().Equals(selectedEmpType.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                string canonicalType = LocalizationService.CanonicalEmploymentType(selectedEmpType);
+                filteredEmployees = filteredEmployees.Where(e =>
+                    (e.EmploymentType ?? "Kadrolu").Trim().Equals(canonicalType, StringComparison.OrdinalIgnoreCase) ||
+                    (e.EmploymentType ?? "Kadrolu").Trim().Equals(selectedEmpType.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
             }
 
             // 3. Personel Durumu / Statü Filtresi (Aktif, Pasif, İzinli)
@@ -917,7 +1020,9 @@ namespace ZkPdksApp
             string searchName = txtSearchName?.Text?.Trim();
             if (!string.IsNullOrEmpty(searchName))
             {
-                filteredEmployees = filteredEmployees.Where(e => !string.IsNullOrEmpty(e.Name) && e.Name.IndexOf(searchName, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                filteredEmployees = filteredEmployees.Where(e => (!string.IsNullOrEmpty(e.Name) && e.Name.IndexOf(searchName, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                                                 (!string.IsNullOrEmpty(e.LocalizedName) && e.LocalizedName.IndexOf(searchName, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                                                 (!string.IsNullOrEmpty(e.Badgenumber) && e.Badgenumber.IndexOf(searchName, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             }
 
             // 5. T.C. Kimlik No Arama Filtresi
@@ -927,11 +1032,13 @@ namespace ZkPdksApp
                 filteredEmployees = filteredEmployees.Where(e => !string.IsNullOrEmpty(e.TcNo) && e.TcNo.IndexOf(searchTc, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             }
 
-            // Eğer filtrelenen grupta/türde hiçbir personel bulunamadıysa (Örn: Yönetim grubu henüz boşsa)
+            // Eğer filtrelenen grupta/türde hiçbir personel bulunamadıysa
             if (filteredEmployees.Count == 0)
             {
                 ReportList.Clear();
                 UpdateSummaryCards();
+                reportCurrentPage = 1;
+                UpdateReportPagination();
                 UpdateSingleEmployeeDetailsView();
                 return;
             }
@@ -944,10 +1051,10 @@ namespace ZkPdksApp
             Func<ShiftAttendanceResult, bool> dayMatches = r =>
             {
                 if (dayFilterIdx <= 0) return true; // Tüm Günler
-                bool isHoliday = !string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil");
+                bool isHoliday = r.IsHoliday || (!string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil"));
                 if (DateTime.TryParse(r.DateString, out DateTime dt))
                 {
-                    if (dayFilterIdx == 1) // Sadece Resmi Tatiller (Resmi tatilde kim çalışmış?)
+                    if (dayFilterIdx == 1) // Sadece Resmi Tatiller
                         return isHoliday;
                     if (dayFilterIdx == 2) // Resmi Tatil & Hafta Sonu
                         return isHoliday || dt.DayOfWeek == DayOfWeek.Saturday || dt.DayOfWeek == DayOfWeek.Sunday;
@@ -979,6 +1086,8 @@ namespace ZkPdksApp
                 ReportList.Add(item);
             }
             UpdateSummaryCards();
+            reportCurrentPage = 1;
+            UpdateReportPagination();
             UpdateSingleEmployeeDetailsView();
         }
 
@@ -996,7 +1105,7 @@ namespace ZkPdksApp
                 // Pazar günleri ve resmi tatiller yapılan çalışma toplamı
                 double sunHours = Math.Round(ReportList
                     .Where(r => (DateTime.TryParse(r.DateString, out DateTime d) && d.DayOfWeek == DayOfWeek.Sunday) || 
-                                (!string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil")))
+                                r.IsHoliday || (!string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil")))
                     .Sum(r => r.NetWorkHours), 2);
 
                 if (txtKpiTotalOvertime != null) txtKpiTotalOvertime.Text = ShiftAttendanceResult.FormatHoursToHourMinute(totalOvertime);
@@ -1021,12 +1130,12 @@ namespace ZkPdksApp
                     if (Math.Abs(diff.TotalMinutes) > 2)
                     {
                         txtDeviceTime.Foreground = System.Windows.Media.Brushes.IndianRed;
-                        txtDeviceTime.ToolTip = $"Cihaz saati güncel değil! ({Math.Round(diff.TotalMinutes)} dk fark)";
+                        txtDeviceTime.ToolTip = string.Format(LocalizationService.Get("TxtDeviceTime_OutOfSyncFmt"), Math.Round(diff.TotalMinutes));
                     }
                     else
                     {
                         txtDeviceTime.Foreground = System.Windows.Media.Brushes.LightGreen;
-                        txtDeviceTime.ToolTip = "Cihaz saati güncel";
+                        txtDeviceTime.ToolTip = LocalizationService.Get("TxtDeviceTime_InSync");
                     }
                 }
             }
@@ -1041,7 +1150,7 @@ namespace ZkPdksApp
         {
             if (!zkService.IsConnected)
             {
-                MessageBox.Show("Cihaz bağlı değil. Lütfen önce cihaz IP ve portunu kontrol edip 'Cihaza Bağlan' butonuna basınız.", "Uyarı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LocalizationService.Get("Msg_PleaseConnectFirst"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -1063,30 +1172,26 @@ namespace ZkPdksApp
                 {
                     if (timeResult.IsFromInternet)
                     {
-                        MessageBox.Show($"Cihazın tarihi ve saati Türkiye canlı internet verisine göre başarıyla güncellendi!\n\n" +
-                                        $"• Ayarlanan Tarih / Saat: {targetTime:dd.MM.yyyy HH:mm:ss} (Türkiye UTC+3)\n" +
-                                        $"• Kaynak: Canlı İnternet Zaman Sunucusu\n" +
-                                        $"• Donanım RTC Çipi: Senkronize edildi.",
-                                        "Cihaz Saati & Tarihi Güncellendi", MessageBoxButton.OK, MessageBoxImage.Information);
+                        MessageBox.Show(
+                            string.Format(LocalizationService.Get("Msg_DeviceSyncSuccess"), targetTime),
+                            LocalizationService.Get("MsgTitle_ClockSynced"), MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                     else
                     {
-                        MessageBox.Show($"UYARI: İnternet bağlantısı yok veya zaman sunucusu verisi bozuk!\n\n" +
-                                        $"Cihaz BİLGİSAYARINIZIN SİSTEM SAATİNE göre güncellendi:\n" +
-                                        $"• Ayarlanan Tarih / Saat: {targetTime:dd.MM.yyyy HH:mm:ss} (Bilgisayar Saati)\n" +
-                                        $"• Bilgisayarınızın tarih/saatinin doğru olduğundan emin olunuz.",
-                                        "İnternet Yok - Bilgisayar Saatiyle Güncellendi", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        MessageBox.Show(
+                            string.Format(LocalizationService.Get("Msg_DeviceSyncFallback"), targetTime),
+                            LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                 }
                 else
                 {
-                    MessageBox.Show("Cihaza saat ve tarih güncelleme komutu gönderildi fakat onay alınamadı. Cihaz bağlantısını kontrol edin.", "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(LocalizationService.Get("Msg_DeviceSyncNoAck"), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnSyncDeviceInternetTime_Click", ex);
-                MessageBox.Show("Cihaz güncellenirken hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -1094,15 +1199,10 @@ namespace ZkPdksApp
             }
         }
 
-        private async void BtnSyncTime_Click(object sender, RoutedEventArgs e)
-        {
-            await Task.Run(() => BtnSyncDeviceInternetTime_Click(sender, e));
-        }
-
         private void BtnCalculateReport_Click(object sender, RoutedEventArgs e)
         {
             CalculateShiftReport();
-            MessageBox.Show($"Gece/Gündüz vardiya ve mesai raporu hesaplandı: {ReportList.Count} satır bulundu.", "Mesai Raporu", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(string.Format(LocalizationService.Get("Msg_ReportCalculatedFmt"), ReportList.Count), LocalizationService.Get("MsgTitle_Info"), MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private async void BtnConnect_Click(object sender, RoutedEventArgs e)
@@ -1135,7 +1235,7 @@ namespace ZkPdksApp
                 txtConnectionStatus.Text = LocalizationService.Get("Conn_Error");
                 txtConnectionStatus.Foreground = System.Windows.Media.Brushes.IndianRed;
                 Logger.LogException("BtnConnect_Click", ex);
-                MessageBox.Show("Bağlantı sırasında hata oluştu:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1147,7 +1247,7 @@ namespace ZkPdksApp
                 return;
             }
 
-            txtStatus.Text = "Loglar Okunuyor...";
+            txtStatus.Text = LocalizationService.Get("TxtStatus_ReadingLogs");
             var fetchedList = new List<AttendanceLogModel>();
 
             try
@@ -1176,8 +1276,8 @@ namespace ZkPdksApp
             catch (Exception ex)
             {
                 Logger.LogException("BtnGetLogs_Click", ex);
-                txtStatus.Text = "Log Hatası";
-                MessageBox.Show("Loglar alınırken hata: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                txtStatus.Text = LocalizationService.Get("TxtStatus_LogError");
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1187,8 +1287,7 @@ namespace ZkPdksApp
             FilteredLogList.Clear();
 
             string search = txtLogSearchUser?.Text?.Trim();
-            string selectedType = cbLogTypeFilter?.SelectedItem is System.Windows.Controls.ComboBoxItem typeItem ? typeItem.Content?.ToString() : null;
-            string selectedVerify = cbLogVerifyFilter?.SelectedItem is System.Windows.Controls.ComboBoxItem verifyItem ? verifyItem.Content?.ToString() : null;
+            string searchTc = txtLogSearchTc?.Text?.Trim();
             DateTime? dateFilter = dpLogDateFilter?.SelectedDate;
 
             var query = LogList.AsEnumerable();
@@ -1196,23 +1295,43 @@ namespace ZkPdksApp
             if (!string.IsNullOrEmpty(search))
             {
                 query = query.Where(l => (!string.IsNullOrEmpty(l.UserId) && l.UserId.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                                         (!string.IsNullOrEmpty(l.UserName) && l.UserName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0));
+                                         (!string.IsNullOrEmpty(l.UserName) && l.UserName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                         (!string.IsNullOrEmpty(l.LocalizedUserName) && l.LocalizedUserName.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0));
+            }
+
+            if (!string.IsNullOrEmpty(searchTc))
+            {
+                query = query.Where(l => !string.IsNullOrEmpty(l.TcNo) && l.TcNo.IndexOf(searchTc, StringComparison.OrdinalIgnoreCase) >= 0);
             }
 
             int logTypeIdx = cbLogTypeFilter != null ? cbLogTypeFilter.SelectedIndex : 0;
             if (logTypeIdx > 0)
             {
-                if (logTypeIdx == 1) query = query.Where(l => !string.IsNullOrEmpty(l.InOutMode) && (l.InOutMode.Contains("Giriş") || l.InOutMode.Contains("In") || l.InOutMode.Contains("Eingang") || l.InOutMode.Contains("Ketin") || l.InOutMode.Contains("Вход") || l.InOutMode.Contains("دخول")));
-                else if (logTypeIdx == 2) query = query.Where(l => !string.IsNullOrEmpty(l.InOutMode) && (l.InOutMode.Contains("Çıkış") || l.InOutMode.Contains("Out") || l.InOutMode.Contains("Ausgang") || l.InOutMode.Contains("Derketin") || l.InOutMode.Contains("Выход") || l.InOutMode.Contains("خروج")));
-                else if (!string.IsNullOrEmpty(selectedType)) query = query.Where(l => !string.IsNullOrEmpty(l.InOutMode) && l.InOutMode.IndexOf(selectedType, StringComparison.OrdinalIgnoreCase) >= 0);
+                query = query.Where(l =>
+                {
+                    string m = (l.InOutMode ?? "").Trim().ToLowerInvariant();
+                    if (logTypeIdx == 1) return m == "0" || m == "giriş" || m == "in" || m == "check-in";
+                    if (logTypeIdx == 2) return m == "1" || m == "çıkış" || m == "out" || m == "check-out";
+                    if (logTypeIdx == 3) return m == "3" || (m.Contains("mola") && (m.Contains("dönüş") || m.Contains("giriş")));
+                    if (logTypeIdx == 4) return m == "2" || (m.Contains("mola") && m.Contains("çıkış"));
+                    if (logTypeIdx == 5) return m == "4" || (m.Contains("mesai") && m.Contains("giriş"));
+                    if (logTypeIdx == 6) return m == "5" || (m.Contains("mesai") && m.Contains("çıkış"));
+                    return true;
+                });
             }
+
             int logVerifyIdx = cbLogVerifyFilter != null ? cbLogVerifyFilter.SelectedIndex : 0;
             if (logVerifyIdx > 0)
             {
-                if (logVerifyIdx == 1) query = query.Where(l => !string.IsNullOrEmpty(l.VerifyMode) && (l.VerifyMode.Contains("Parmak") || l.VerifyMode.Contains("Finger") || l.VerifyMode.Contains("Tilî") || l.VerifyMode.Contains("Палец") || l.VerifyMode.Contains("بصمة")));
-                else if (logVerifyIdx == 2) query = query.Where(l => !string.IsNullOrEmpty(l.VerifyMode) && (l.VerifyMode.Contains("Kart") || l.VerifyMode.Contains("Card") || l.VerifyMode.Contains("Karte") || l.VerifyMode.Contains("Карта") || l.VerifyMode.Contains("بطاقة")));
-                else if (logVerifyIdx == 3) query = query.Where(l => !string.IsNullOrEmpty(l.VerifyMode) && (l.VerifyMode.Contains("Yüz") || l.VerifyMode.Contains("Face") || l.VerifyMode.Contains("Gesicht") || l.VerifyMode.Contains("Rû") || l.VerifyMode.Contains("Лицо") || l.VerifyMode.Contains("وجه")));
-                else if (logVerifyIdx == 4) query = query.Where(l => !string.IsNullOrEmpty(l.VerifyMode) && (l.VerifyMode.Contains("Şifre") || l.VerifyMode.Contains("Password") || l.VerifyMode.Contains("Passwort") || l.VerifyMode.Contains("Şîfre") || l.VerifyMode.Contains("Пароль") || l.VerifyMode.Contains("كلمة")));
+                query = query.Where(l =>
+                {
+                    string v = (l.VerifyMode ?? "").Trim().ToLowerInvariant();
+                    if (logVerifyIdx == 1) return v.Contains("parmak") || v.Contains("finger");
+                    if (logVerifyIdx == 2) return v.Contains("kart") || v.Contains("card") || v.Contains("rfid");
+                    if (logVerifyIdx == 3) return v.Contains("yüz") || v.Contains("face");
+                    if (logVerifyIdx == 4) return v.Contains("pin") || v.Contains("şifre") || v.Contains("password") || v.Contains("diğer");
+                    return true;
+                });
             }
 
             if (dateFilter.HasValue)
@@ -1232,6 +1351,8 @@ namespace ZkPdksApp
             {
                 txtFilteredLogCount.Text = string.Format(LocalizationService.Get("Unit_PunchCount"), count);
             }
+            logsCurrentPage = 1;
+            UpdateLogsPagination();
         }
 
         private void TxtLogSearch_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
@@ -1251,6 +1372,16 @@ namespace ZkPdksApp
 
         private void BtnClearLogDate_Click(object sender, RoutedEventArgs e)
         {
+            if (dpLogDateFilter != null) dpLogDateFilter.SelectedDate = null;
+            ApplyLogFilters();
+        }
+
+        private void BtnClearLogFilters_Click(object sender, RoutedEventArgs e)
+        {
+            if (txtLogSearchUser != null) txtLogSearchUser.Text = string.Empty;
+            if (txtLogSearchTc != null) txtLogSearchTc.Text = string.Empty;
+            if (cbLogTypeFilter != null) cbLogTypeFilter.SelectedIndex = 0;
+            if (cbLogVerifyFilter != null) cbLogVerifyFilter.SelectedIndex = 0;
             if (dpLogDateFilter != null) dpLogDateFilter.SelectedDate = null;
             ApplyLogFilters();
         }
@@ -1320,7 +1451,7 @@ namespace ZkPdksApp
             catch (Exception ex)
             {
                 Logger.LogException("BtnShiftSchedule_Click", ex);
-                MessageBox.Show("Vardiya Çizelgesi açılırken hata: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1335,11 +1466,11 @@ namespace ZkPdksApp
             catch (Exception ex)
             {
                 Logger.LogException("BtnIrregularPunches_Click", ex);
-                MessageBox.Show("Düzensiz Basımlar ekranı açılırken hata: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(string.Format(LocalizationService.Get("Msg_GenericError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
-        private void BtnExportMonthlyReport_Click(object sender, RoutedEventArgs e)
+                private void BtnExportMonthlyReport_Click(object sender, RoutedEventArgs e)
         {
             try
             {
@@ -1348,6 +1479,15 @@ namespace ZkPdksApp
                     MessageBox.Show(LocalizationService.Get("Msg_NoDataToExport"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
+
+                // Kullanıcıya Format & Bulut Seçeneği Sor
+                var optWin = new ExcelExportOptionWindow { Owner = this };
+                if (optWin.ShowDialog() != true || optWin.SelectedMode == ExcelExportMode.Cancel)
+                {
+                    return;
+                }
+                ExcelExportMode exportMode = optWin.SelectedMode;
+                CloudStorageType cloudTarget = optWin.SelectedCloudStorage;
 
                 int year = (cbReportYear != null && cbReportYear.SelectedItem != null) 
                     ? (int)cbReportYear.SelectedItem 
@@ -1358,9 +1498,9 @@ namespace ZkPdksApp
                 string monthSuffix = month == 0 ? "Tum_Yil" : month.ToString("D2");
 
                 string lastDir = dbService?.GetSetting("LastExportDirectory", null);
-            var sfd = new SaveFileDialog
-            {
-                InitialDirectory = (!string.IsNullOrEmpty(lastDir) && System.IO.Directory.Exists(lastDir)) ? lastDir : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                var sfd = new SaveFileDialog
+                {
+                    InitialDirectory = (!string.IsNullOrEmpty(lastDir) && System.IO.Directory.Exists(lastDir)) ? lastDir : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
                     Filter = "Excel Dosyası (*.xlsx)|*.xlsx",
                     FileName = $"ZKTeco_Gece_Gunduz_Mesai_Raporu_{year}_{monthSuffix}.xlsx"
                 };
@@ -1371,165 +1511,68 @@ namespace ZkPdksApp
                     {
                         using (var workbook = new XLWorkbook())
                         {
-                            var worksheet = workbook.Worksheets.Add("Mesai ve Gece Ayrımı");
-
-                            worksheet.Cell(1, 1).Value = "Personel ID";
-                            worksheet.Cell(1, 2).Value = "Ad Soyad";
-                            worksheet.Cell(1, 3).Value = "T.C. Kimlik No";
-                            worksheet.Cell(1, 4).Value = "Durum / Statü";
-                            worksheet.Cell(1, 5).Value = "Grup";
-                            worksheet.Cell(1, 6).Value = "İstihdam Türü";
-                            worksheet.Cell(1, 7).Value = "İşe Giriş (Aktif Tarihi)";
-                            worksheet.Cell(1, 8).Value = "Ayrılış (Pasif Tarihi)";
-                            worksheet.Cell(1, 9).Value = "Departman";
-                            worksheet.Cell(1, 10).Value = "Birim";
-                            worksheet.Cell(1, 11).Value = "Unvan";
-                            worksheet.Cell(1, 12).Value = "Şirket / Şube";
-                            worksheet.Cell(1, 13).Value = "Kart (RFID) No";
-                            worksheet.Cell(1, 14).Value = "Şahsi Telefon";
-                            worksheet.Cell(1, 15).Value = "Firma Telefonu";
-                            worksheet.Cell(1, 16).Value = "Vardiya";
-                            worksheet.Cell(1, 17).Value = "Tarih";
-                            worksheet.Cell(1, 18).Value = "Gün";
-                            worksheet.Cell(1, 19).Value = "İlk Giriş";
-                            worksheet.Cell(1, 20).Value = "Son Çıkış";
-                            
-                            // Gece 12 ayrımı sütunları
-                            worksheet.Cell(1, 21).Value = "12 Öncesi Çal.(Saat)";
-                            worksheet.Cell(1, 22).Value = "12 Sonrası Gece Çal.(Saat)";
-                            worksheet.Cell(1, 23).Value = "Fiili Mola (dk)";
-                            worksheet.Cell(1, 24).Value = "Mola Aşımı (dk)";
-                            worksheet.Cell(1, 25).Value = "Net Toplam (Saat)";
-                            
-                            // 3'LÜ MESAİ AYRIMI: Sabah, Akşam, Gece
-                            worksheet.Cell(1, 26).Value = "Sabah Mesaisi (Saat)";
-                            worksheet.Cell(1, 27).Value = "Akşam Mesaisi (Saat)";
-                            worksheet.Cell(1, 28).Value = "Gece Mesaisi (Saat)";
-
-                            worksheet.Cell(1, 29).Value = "Ham Mesai (Saat)";
-                            worksheet.Cell(1, 30).Value = "Çarpan";
-                            worksheet.Cell(1, 31).Value = "Hakediş Mesai (Saat)";
-                            worksheet.Cell(1, 32).Value = "İptal/Aşan Mesai (Saat)";
-                            worksheet.Cell(1, 33).Value = "Geç Kalma (dk)";
-                            worksheet.Cell(1, 34).Value = "Eksik Çalışma (Saat)";
-                            worksheet.Cell(1, 35).Value = "Mesai / Devamsızlık Durumu";
-
-                            var headerRow = worksheet.Row(1);
-                            headerRow.Style.Font.Bold = true;
-                            headerRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#1B5E20");
-                            headerRow.Style.Font.FontColor = XLColor.White;
-
-                            int row = 2;
-                            foreach (var item in ReportList)
+                            if (exportMode == ExcelExportMode.MultiSheetPerPerson)
                             {
-                                worksheet.Cell(row, 1).Value = item.UserId ?? "";
-                                worksheet.Cell(row, 2).Value = item.EmployeeName ?? "";
-                                worksheet.Cell(row, 3).Value = item.TcNo ?? "";
-                                worksheet.Cell(row, 4).Value = item.EmployeeStatus ?? "Aktif";
-                                worksheet.Cell(row, 5).Value = item.GroupName ?? "Genel";
-                                worksheet.Cell(row, 6).Value = item.EmploymentType ?? "Kadrolu";
-                                worksheet.Cell(row, 7).Value = item.HireDate ?? "";
-                                worksheet.Cell(row, 8).Value = item.LeaveDate ?? "";
-                                worksheet.Cell(row, 9).Value = item.Department ?? "";
-                                worksheet.Cell(row, 10).Value = item.Unit ?? "";
-                                worksheet.Cell(row, 11).Value = item.Title ?? "";
-                                worksheet.Cell(row, 12).Value = !string.IsNullOrEmpty(item.Company) ? $"{item.Company} / {item.Branch ?? ""}" : "";
-                                worksheet.Cell(row, 13).Value = item.CardNo ?? "";
-                                worksheet.Cell(row, 14).Value = item.Phone ?? "";
-                                worksheet.Cell(row, 15).Value = item.CompanyPhone ?? "";
-                                worksheet.Cell(row, 16).Value = item.ShiftName ?? "";
-                                worksheet.Cell(row, 17).Value = item.DateString ?? "";
-                                worksheet.Cell(row, 18).Value = item.DayType ?? "Hafta İçi";
-                                worksheet.Cell(row, 19).Value = item.ActualFirstIn ?? "";
-                                worksheet.Cell(row, 20).Value = item.ActualLastOut ?? "";
-                                worksheet.Cell(row, 21).Value = item.DayWorkHours;
-                                worksheet.Cell(row, 22).Value = item.NightWorkHours;
-                                worksheet.Cell(row, 23).Value = item.ActualBreakMinutes;
-                                worksheet.Cell(row, 24).Value = item.ExcessBreakMinutes;
-                                worksheet.Cell(row, 25).Value = item.NetWorkHours;
-                                
-                                // Sabah, Akşam, Gece Mesaileri
-                                worksheet.Cell(row, 26).Value = item.MorningOvertimeHours;
-                                worksheet.Cell(row, 27).Value = item.EveningOvertimeHours;
-                                worksheet.Cell(row, 28).Value = item.NightShiftOvertimeHours;
-
-                                worksheet.Cell(row, 29).Value = item.ApprovedOvertime;
-                                worksheet.Cell(row, 30).Value = item.OvertimeMultiplier;
-                                worksheet.Cell(row, 31).Value = item.WeightedOvertimeHours;
-                                worksheet.Cell(row, 32).Value = item.RejectedOvertime;
-                                worksheet.Cell(row, 33).Value = item.LateMinutes;
-                                worksheet.Cell(row, 34).Value = item.MissingWorkHours;
-                                worksheet.Cell(row, 35).Value = item.Status ?? "";
-
-                                if (item.NightWorkHours > 0 || item.NightShiftOvertimeHours > 0)
+                                var grouped = ReportList.GroupBy(r => r.UserId).OrderBy(g => g.Key);
+                                int sheetCount = 0;
+                                foreach (var grp in grouped)
                                 {
-                                    worksheet.Cell(row, 22).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
-                                    worksheet.Cell(row, 22).Style.Font.Bold = true;
-                                    worksheet.Cell(row, 28).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
-                                    worksheet.Cell(row, 28).Style.Font.Bold = true;
-                                }
+                                    string empName = grp.FirstOrDefault()?.EmployeeName ?? grp.Key;
+                                    string safeSheetName = $"{grp.Key}_{empName}".Replace(":", "_").Replace("\\", "_").Replace("/", "_").Replace("?", "").Replace("*", "").Replace("[", "").Replace("]", "");
+                                    if (safeSheetName.Length > 28) safeSheetName = safeSheetName.Substring(0, 28);
+                                    if (workbook.Worksheets.Contains(safeSheetName)) safeSheetName += $"_{++sheetCount}";
 
-                                if (item.MorningOvertimeHours > 0)
-                                {
-                                    worksheet.Cell(row, 26).Style.Font.FontColor = XLColor.FromHtml("#D97706");
-                                    worksheet.Cell(row, 26).Style.Font.Bold = true;
+                                    var ws = workbook.Worksheets.Add(safeSheetName);
+                                    PopulateMonthlyExcelSheet(ws, grp);
                                 }
-
-                                if (item.ApprovedOvertime > 0)
-                                {
-                                    worksheet.Cell(row, 29).Style.Font.FontColor = XLColor.FromHtml("#1B5E20");
-                                    worksheet.Cell(row, 31).Style.Font.FontColor = XLColor.FromHtml("#1B5E20");
-                                    worksheet.Cell(row, 31).Style.Font.Bold = true;
-                                }
-
-                                if (item.ExcessBreakMinutes > 0)
-                                {
-                                    worksheet.Cell(row, 24).Style.Font.FontColor = XLColor.FromHtml("#DC2626");
-                                    worksheet.Cell(row, 24).Style.Font.Bold = true;
-                                }
-
-                                if (item.RejectedOvertime > 0)
-                                {
-                                    worksheet.Cell(row, 32).Style.Font.FontColor = XLColor.FromHtml("#C62828");
-                                    worksheet.Cell(row, 32).Style.Font.Bold = true;
-                                }
-
-                                if (item.LateMinutes > 0 || item.MissingWorkHours > 0)
-                                {
-                                    worksheet.Cell(row, 33).Style.Font.FontColor = XLColor.FromHtml("#E65100");
-                                    worksheet.Cell(row, 34).Style.Font.FontColor = XLColor.FromHtml("#C62828");
-                                    worksheet.Cell(row, 34).Style.Font.Bold = true;
-                                }
-
-                                row++;
                             }
+                                else
+                                {
+                                    var worksheet = workbook.Worksheets.Add(LocalizationService.Get("Excel_SheetMonthly"));
+                                    PopulateMonthlyExcelSheet(worksheet, ReportList);
+                                }
 
-                            worksheet.Columns().AdjustToContents();
                             workbook.SaveAs(sfd.FileName);
                             try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
                         }
 
-                        MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName), LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
+                        string successMsg = string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName);
+                        if (cloudTarget != CloudStorageType.None)
+                        {
+                            if (CloudStorageService.CopyToCloud(sfd.FileName, cloudTarget, out string cloudDest, out string cloudErr))
+                            {
+                                successMsg += string.Format(LocalizationService.Get("Msg_CloudBackupSuccess"), cloudTarget, cloudDest);
+                            }
+                            else
+                            {
+                                successMsg += string.Format(LocalizationService.Get("Msg_CloudBackupFailed"), cloudTarget, cloudErr);
+                            }
+                        }
+                        MessageBox.Show(successMsg, LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                    catch (System.IO.IOException ioEx)
+                    {
+                        Logger.Log("BtnExportMonthlyReport_Click Save: Dosya açık. (" + ioEx.Message + ")");
+                        MessageBox.Show(LocalizationService.Get("Msg_ExcelFileLocked"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                     catch (Exception ex)
                     {
                         Logger.LogException("BtnExportMonthlyReport_Click Save", ex);
-                        MessageBox.Show("Excel oluşturma hatası: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                        MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                 }
             }
             catch (Exception ex)
             {
                 Logger.LogException("BtnExportMonthlyReport_Click Outer", ex);
-                MessageBox.Show("Hata oluştu: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
         private void BtnExportExcel_Click(object sender, RoutedEventArgs e)
         {
-            if (LogList == null || LogList.Count == 0)
+            if (FilteredLogList == null || FilteredLogList.Count == 0)
             {
-                MessageBox.Show("Dışa aktarılacak kayıt bulunmuyor.", "Uyarı", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LocalizationService.Get("Msg_NoDataToExport"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -1537,8 +1580,8 @@ namespace ZkPdksApp
             var sfd = new SaveFileDialog
             {
                 InitialDirectory = (!string.IsNullOrEmpty(lastDir) && System.IO.Directory.Exists(lastDir)) ? lastDir : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                Filter = "Excel Dosyası (*.xlsx)|*.xlsx",
-                FileName = $"ZKTeco_Tum_Gecisler_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                FileName = $"ZKTeco_Logs_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"
             };
 
             if (sfd.ShowDialog() == true)
@@ -1547,13 +1590,14 @@ namespace ZkPdksApp
                 {
                     using (var workbook = new XLWorkbook())
                     {
-                        var worksheet = workbook.Worksheets.Add("Geçiş Kayıtları");
+                        var worksheet = workbook.Worksheets.Add(LocalizationService.Get("Excel_SheetLogs"));
 
-                        worksheet.Cell(1, 1).Value = "Personel ID";
-                        worksheet.Cell(1, 2).Value = "Personel Adı";
-                        worksheet.Cell(1, 3).Value = "İşlem Tipi";
-                        worksheet.Cell(1, 4).Value = "Tarih / Saat";
-                        worksheet.Cell(1, 5).Value = "Doğrulama Türü";
+                        worksheet.Cell(1, 1).Value = LocalizationService.Get("Col_LogUserId");
+                        worksheet.Cell(1, 2).Value = LocalizationService.Get("Col_LogUserName");
+                        worksheet.Cell(1, 3).Value = LocalizationService.Get("Col_Tc");
+                        worksheet.Cell(1, 4).Value = LocalizationService.Get("Col_LogAction");
+                        worksheet.Cell(1, 5).Value = LocalizationService.Get("Col_LogTime");
+                        worksheet.Cell(1, 6).Value = LocalizationService.Get("Col_LogVerify");
 
                         var headerRow = worksheet.Row(1);
                         headerRow.Style.Font.Bold = true;
@@ -1563,34 +1607,57 @@ namespace ZkPdksApp
                         int row = 2;
                         foreach (var log in FilteredLogList)
                         {
-                            worksheet.Cell(row, 1).Value = log.UserId;
-                            worksheet.Cell(row, 2).Value = log.UserName;
-                            worksheet.Cell(row, 3).Value = log.InOutMode;
-                            worksheet.Cell(row, 4).Value = log.LogTime;
-                            worksheet.Cell(row, 5).Value = log.VerifyMode;
+                            worksheet.Cell(row, 1).Value = log.UserId ?? "";
+                            worksheet.Cell(row, 2).Value = log.LocalizedUserName ?? "";
+                            worksheet.Cell(row, 3).Value = log.TcNo ?? "";
+                            worksheet.Cell(row, 4).Value = log.LocalizedInOutMode ?? "";
+                            worksheet.Cell(row, 5).Value = log.LogTime ?? "";
+                            worksheet.Cell(row, 6).Value = log.LocalizedVerifyMode ?? "";
                             row++;
                         }
 
                         worksheet.Columns().AdjustToContents();
                         workbook.SaveAs(sfd.FileName);
-                            try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
+                        try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
                     }
 
                     MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName), LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
+                catch (System.IO.IOException ioEx)
+                {
+                    Logger.Log("BtnExportAllLogs_Click: Dosya açık. (" + ioEx.Message + ")");
+                    MessageBox.Show(LocalizationService.Get("Msg_ExcelFileLocked"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 catch (Exception ex)
                 {
                     Logger.LogException("BtnExportExcel_Click", ex);
-                    MessageBox.Show("Excel hatası: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
 
         private void MainTabControl_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
-            if (e.Source is System.Windows.Controls.TabControl && tabEmpPanel != null && tabEmpPanel.IsSelected)
+            if (e.Source is System.Windows.Controls.TabControl)
             {
-                UpdateSingleEmployeeDetailsView();
+                if (tabReport != null && tabReport.IsSelected)
+                {
+                    if (ReportList == null || ReportList.Count == 0)
+                    {
+                        CalculateShiftReport();
+                    }
+                }
+                else if (tabLogs != null && tabLogs.IsSelected)
+                {
+                    if (FilteredLogList == null || FilteredLogList.Count == 0)
+                    {
+                        ApplyLogFilters();
+                    }
+                }
+                else if (tabEmpPanel != null && tabEmpPanel.IsSelected)
+                {
+                    UpdateSingleEmployeeDetailsView();
+                }
             }
         }
 
@@ -1617,6 +1684,7 @@ namespace ZkPdksApp
                 {
                     bool matchName = string.IsNullOrEmpty(searchName) ||
                                      (!string.IsNullOrEmpty(emp.Name) && emp.Name.ToLower().Contains(searchName)) ||
+                                     (!string.IsNullOrEmpty(emp.LocalizedName) && emp.LocalizedName.ToLower().Contains(searchName)) ||
                                      (!string.IsNullOrEmpty(emp.Badgenumber) && emp.Badgenumber.ToLower().Contains(searchName));
 
                     bool matchTc = string.IsNullOrEmpty(searchTc) ||
@@ -1633,7 +1701,6 @@ namespace ZkPdksApp
 
                 if (filtered.Count > 0)
                 {
-                    // Eğer önceden seçili kişi filtrelenmiş listede varsa onu seçili tut
                     var matchExisting = filtered.FirstOrDefault(x => x.Badgenumber == currentSelectedBadge);
                     if (matchExisting != null)
                     {
@@ -1646,6 +1713,7 @@ namespace ZkPdksApp
                 }
                 else
                 {
+                    cbSelectedEmployeeCard.SelectedItem = null;
                     UpdateSingleEmployeeDetailsView();
                 }
             }
@@ -1666,31 +1734,39 @@ namespace ZkPdksApp
             {
                 if (cbSelectedEmployeeCard == null) return;
 
-                // Seçili personeli bul (SelectedItem veya SelectedValue veya currentEmployees üzerinden)
+                bool hasSearchFilter = !string.IsNullOrWhiteSpace(txtCardSearchName?.Text) || !string.IsNullOrWhiteSpace(txtCardSearchTc?.Text);
+
+                // Seçili personeli bul
                 Employee emp = cbSelectedEmployeeCard.SelectedItem as Employee;
-                if (emp == null && cbSelectedEmployeeCard.SelectedValue != null)
+                if (emp == null && !hasSearchFilter)
                 {
-                    string badge = cbSelectedEmployeeCard.SelectedValue.ToString();
-                    emp = currentEmployees?.FirstOrDefault(x => x.Badgenumber == badge);
-                }
-                if (emp == null && cbSelectedEmployeeCard.SelectedIndex >= 0 && currentEmployees != null && cbSelectedEmployeeCard.SelectedIndex < currentEmployees.Count)
-                {
-                    emp = currentEmployees[cbSelectedEmployeeCard.SelectedIndex];
-                }
-                if (emp == null && currentEmployees != null && currentEmployees.Count > 0)
-                {
-                    emp = currentEmployees[0];
-                    if (cbSelectedEmployeeCard.SelectedIndex != 0)
+                    if (cbSelectedEmployeeCard.SelectedValue != null)
                     {
-                        cbSelectedEmployeeCard.SelectedIndex = 0;
+                        string badge = cbSelectedEmployeeCard.SelectedValue.ToString();
+                        emp = currentEmployees?.FirstOrDefault(x => x.Badgenumber == badge);
+                    }
+                    if (emp == null && cbSelectedEmployeeCard.SelectedIndex >= 0 && currentEmployees != null && cbSelectedEmployeeCard.SelectedIndex < currentEmployees.Count)
+                    {
+                        emp = currentEmployees[cbSelectedEmployeeCard.SelectedIndex];
+                    }
+                    if (emp == null && currentEmployees != null && currentEmployees.Count > 0)
+                    {
+                        emp = currentEmployees[0];
+                        if (cbSelectedEmployeeCard.SelectedIndex != 0)
+                        {
+                            cbSelectedEmployeeCard.SelectedIndex = 0;
+                        }
                     }
                 }
 
+                string saUnit = LocalizationService.Get("Unit_Hour");
+                string dkUnit = LocalizationService.Get("Unit_Minute");
+                string zeroHours = $"0 {saUnit} 0 {dkUnit}";
+
                 if (emp == null)
                 {
-                    // Personel seçili değilse kartları temizle
-                    if (txtCardEmpName != null) txtCardEmpName.Text = "Personel Seçiniz";
-                    if (txtCardEmpBadge != null) txtCardEmpBadge.Text = "ID: -";
+                    if (txtCardEmpName != null) txtCardEmpName.Text = hasSearchFilter ? LocalizationService.Get("Card_NoEmpFound") : LocalizationService.Get("Card_SelectEmployee");
+                    if (txtCardEmpBadge != null) txtCardEmpBadge.Text = string.Format(LocalizationService.Get("Card_BadgePrefix"), "-");
                     if (txtCardTcNo != null) txtCardTcNo.Text = "-";
                     if (txtCardEmpType != null) txtCardEmpType.Text = "-";
                     if (txtCardGroup != null) txtCardGroup.Text = "-";
@@ -1702,26 +1778,28 @@ namespace ZkPdksApp
                     if (txtCardCompanyPhone != null) txtCardCompanyPhone.Text = "-";
                     if (txtCardStatus != null) txtCardStatus.Text = "-";
                     SingleEmpDailyList?.Clear();
-                    if (txtCardWorkedDays != null) txtCardWorkedDays.Text = "0 Gün";
-                    if (txtCardTotalNet != null) txtCardTotalNet.Text = "0.00 Saat";
-                    if (txtCardWeekdayOt != null) txtCardWeekdayOt.Text = "0.00 Saat";
-                    if (txtCardSaturdayOt != null) txtCardSaturdayOt.Text = "0.00 Saat";
-                    if (txtCardSundayOt != null) txtCardSundayOt.Text = "0.00 Saat";
-                    if (txtCardMorningOt != null) txtCardMorningOt.Text = "0.00 Saat";
-                    if (txtCardEveningOt != null) txtCardEveningOt.Text = "0.00 Saat";
-                    if (txtCardNightOt != null) txtCardNightOt.Text = "0.00 Saat";
-                    if (txtCardTotalExcessBreak != null) txtCardTotalExcessBreak.Text = "0 dk";
-                    if (txtCardTotalWeightedOt != null) txtCardTotalWeightedOt.Text = "0.00 Saat";
-                    if (txtCardTotalMissing != null) txtCardTotalMissing.Text = "0.00 Saat";
+                    empDailyCurrentPage = 1;
+                    UpdateEmpDailyPagination();
+                    if (txtCardWorkedDays != null) txtCardWorkedDays.Text = string.Format(LocalizationService.Get("Card_WorkedDaysFmt"), 0);
+                    if (txtCardTotalNet != null) txtCardTotalNet.Text = zeroHours;
+                    if (txtCardWeekdayOt != null) txtCardWeekdayOt.Text = zeroHours;
+                    if (txtCardSaturdayOt != null) txtCardSaturdayOt.Text = zeroHours;
+                    if (txtCardSundayOt != null) txtCardSundayOt.Text = zeroHours;
+                    if (txtCardMorningOt != null) txtCardMorningOt.Text = zeroHours;
+                    if (txtCardEveningOt != null) txtCardEveningOt.Text = zeroHours;
+                    if (txtCardNightOt != null) txtCardNightOt.Text = zeroHours;
+                    if (txtCardTotalExcessBreak != null) txtCardTotalExcessBreak.Text = $"0 {dkUnit}";
+                    if (txtCardTotalWeightedOt != null) txtCardTotalWeightedOt.Text = zeroHours;
+                    if (txtCardTotalMissing != null) txtCardTotalMissing.Text = zeroHours;
                     return;
                 }
 
                 // Özlük Kartı Alanlarını Güncelle
-                if (txtCardEmpName != null) txtCardEmpName.Text = emp.Name;
-                if (txtCardEmpBadge != null) txtCardEmpBadge.Text = $"Sicil / Cihaz ID: {emp.Badgenumber}";
+                if (txtCardEmpName != null) txtCardEmpName.Text = emp.LocalizedName;
+                if (txtCardEmpBadge != null) txtCardEmpBadge.Text = string.Format(LocalizationService.Get("Card_BadgePrefix"), emp.Badgenumber);
                 if (txtCardTcNo != null) txtCardTcNo.Text = string.IsNullOrEmpty(emp.TcNo) ? "-" : emp.TcNo;
-                if (txtCardEmpType != null) txtCardEmpType.Text = string.IsNullOrEmpty(emp.EmploymentType) ? "Kadrolu" : emp.EmploymentType;
-                if (txtCardGroup != null) txtCardGroup.Text = string.IsNullOrEmpty(emp.GroupName) ? "Genel" : emp.GroupName;
+                if (txtCardEmpType != null) txtCardEmpType.Text = emp.LocalizedEmploymentType;
+                if (txtCardGroup != null) txtCardGroup.Text = emp.LocalizedGroupName;
                 if (txtCardDept != null) txtCardDept.Text = string.IsNullOrEmpty(emp.Department) ? "-" : emp.Department;
                 if (txtCardTitle != null) txtCardTitle.Text = string.IsNullOrEmpty(emp.Title) ? "-" : emp.Title;
                 if (txtCardCompanyBranch != null) txtCardCompanyBranch.Text = $"{emp.Company ?? "-"} / {emp.Branch ?? "-"}";
@@ -1731,7 +1809,7 @@ namespace ZkPdksApp
                 {
                     txtCardCompanyPhone.Text = string.IsNullOrEmpty(emp.CompanyPhone) ? "-" : emp.CompanyPhone;
                 }
-                if (txtCardStatus != null) txtCardStatus.Text = string.IsNullOrEmpty(emp.Status) ? "Aktif" : emp.Status;
+                if (txtCardStatus != null) txtCardStatus.Text = emp.LocalizedStatus;
 
                 // Bu Personelin Gün Gün Kayıtlarını Getir:
                 int year = (cbReportYear != null && cbReportYear.SelectedItem != null) ? (int)cbReportYear.SelectedItem : DateTime.Now.Year;
@@ -1806,7 +1884,9 @@ namespace ZkPdksApp
 
                 if (lblEmpSummaryTitle != null)
                 {
-                    lblEmpSummaryTitle.Text = $"{year} / {month:D2} DÖNEMİ TOPLAMLARI";
+                    lblEmpSummaryTitle.Text = month == 0
+                        ? string.Format(LocalizationService.Get("Card_SummaryYearFormat"), year)
+                        : string.Format(LocalizationService.Get("Card_SummaryPeriodFormat"), year, month);
                 }
 
                 SingleEmpDailyList.Clear();
@@ -1815,10 +1895,8 @@ namespace ZkPdksApp
                     SingleEmpDailyList.Add(rec);
                 }
 
-                if (dgEmpDailyDetails != null && dgEmpDailyDetails.Items != null)
-                {
-                    dgEmpDailyDetails.Items.Refresh();
-                }
+                empDailyCurrentPage = 1;
+                UpdateEmpDailyPagination();
 
                 // İstatistikleri Hesapla
                 int workedDays = empCalculated.Count(r => r.NetWorkHours > 0);
@@ -1837,7 +1915,7 @@ namespace ZkPdksApp
                     .Where(r => DateTime.TryParse(r.DateString, out DateTime d) && d.DayOfWeek == DayOfWeek.Saturday)
                     .Sum(r => r.NetWorkHours), 2);
                 double empSunOt = Math.Round(empCalculated
-                    .Where(r => (DateTime.TryParse(r.DateString, out DateTime d) && d.DayOfWeek == DayOfWeek.Sunday) || (!string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil")))
+                    .Where(r => (DateTime.TryParse(r.DateString, out DateTime d) && d.DayOfWeek == DayOfWeek.Sunday) || r.IsHoliday || (!string.IsNullOrEmpty(r.DayType) && r.DayType.StartsWith("Resmi Tatil")))
                     .Sum(r => r.NetWorkHours), 2);
 
                 // Sabah, Akşam, Gece Mesaileri
@@ -1845,7 +1923,7 @@ namespace ZkPdksApp
                 double empEveningOt = Math.Round(empCalculated.Sum(r => r.EveningOvertimeHours), 2);
                 double empNightShiftOt = Math.Round(empCalculated.Sum(r => r.NightShiftOvertimeHours), 2);
 
-                if (txtCardWorkedDays != null) txtCardWorkedDays.Text = $"{workedDays} Gün";
+                if (txtCardWorkedDays != null) txtCardWorkedDays.Text = string.Format(LocalizationService.Get("Card_WorkedDaysFmt"), workedDays);
                 if (txtCardTotalNet != null) txtCardTotalNet.Text = ShiftAttendanceResult.FormatHoursToHourMinute(totalNet);
                 if (txtCardWeekdayOt != null) txtCardWeekdayOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(empWkdOt);
                 if (txtCardSaturdayOt != null) txtCardSaturdayOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(empSatOt);
@@ -1853,7 +1931,7 @@ namespace ZkPdksApp
                 if (txtCardMorningOt != null) txtCardMorningOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(empMorningOt);
                 if (txtCardEveningOt != null) txtCardEveningOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(empEveningOt);
                 if (txtCardNightOt != null) txtCardNightOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(empNightShiftOt);
-                if (txtCardTotalExcessBreak != null) txtCardTotalExcessBreak.Text = $"{totalExcessBreak} dk";
+                if (txtCardTotalExcessBreak != null) txtCardTotalExcessBreak.Text = $"{totalExcessBreak} {dkUnit}";
                 if (txtCardTotalWeightedOt != null) txtCardTotalWeightedOt.Text = ShiftAttendanceResult.FormatHoursToHourMinute(totalWeightedOt);
                 if (txtCardTotalMissing != null) txtCardTotalMissing.Text = ShiftAttendanceResult.FormatHoursToHourMinute(totalMissing);
             }
@@ -1896,30 +1974,30 @@ namespace ZkPdksApp
                 {
                     using (var workbook = new XLWorkbook())
                     {
-                        var worksheet = workbook.Worksheets.Add("Günlük Puantaj");
+                        var worksheet = workbook.Worksheets.Add(LocalizationService.Get("Excel_SheetDaily"));
 
                         // Üst Bilgi Kartı Başlığı
-                        worksheet.Cell(1, 1).Value = "PERSONEL DETAYLI GÜNLÜK ÇALIŞMA VE MESAİ KARTI";
-                        var titleRange = worksheet.Range(1, 1, 1, 13);
+                        worksheet.Cell(1, 1).Value = LocalizationService.Get("Excel_TitleEmpCard");
+                        var titleRange = worksheet.Range(1, 1, 1, 16);
                         titleRange.Merge();
                         titleRange.Style.Font.Bold = true;
                         titleRange.Style.Font.FontSize = 14;
                         titleRange.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F172A");
                         titleRange.Style.Font.FontColor = XLColor.White;
 
-                        worksheet.Cell(2, 1).Value = "Ad Soyad:";
-                        worksheet.Cell(2, 2).Value = emp.Name ?? "";
-                        worksheet.Cell(2, 4).Value = "Sicil / ID:";
+                        worksheet.Cell(2, 1).Value = LocalizationService.Get("Col_Name") + ":";
+                        worksheet.Cell(2, 2).Value = emp.LocalizedName ?? "";
+                        worksheet.Cell(2, 4).Value = LocalizationService.Get("Col_Id") + ":";
                         worksheet.Cell(2, 5).Value = emp.Badgenumber ?? "";
-                        worksheet.Cell(2, 7).Value = "Statü / Tür:";
-                        worksheet.Cell(2, 8).Value = emp.EmploymentType ?? "";
+                        worksheet.Cell(2, 7).Value = LocalizationService.Get("Col_Type") + ":";
+                        worksheet.Cell(2, 8).Value = emp.LocalizedEmploymentType ?? "";
 
-                        worksheet.Cell(3, 1).Value = "Grup / Dep.:";
-                        worksheet.Cell(3, 2).Value = $"{emp.GroupName ?? ""} - {emp.Department ?? ""}";
-                        worksheet.Cell(3, 4).Value = "Dönem:";
-                        worksheet.Cell(3, 5).Value = $"{year} / {month:D2}";
-                        worksheet.Cell(3, 7).Value = "Çalıştığı Gün:";
-                        worksheet.Cell(3, 8).Value = $"{SingleEmpDailyList.Count(x => x.NetWorkHours > 0)} Gün";
+                        worksheet.Cell(3, 1).Value = LocalizationService.Get("Col_Group") + ":";
+                        worksheet.Cell(3, 2).Value = $"{emp.LocalizedGroupName ?? ""} - {emp.Department ?? ""}";
+                        worksheet.Cell(3, 4).Value = LocalizationService.Get("Month") + ":";
+                        worksheet.Cell(3, 5).Value = month == 0 ? year.ToString() : $"{year} / {month:D2}";
+                        worksheet.Cell(3, 7).Value = LocalizationService.Get("WorkedDays");
+                        worksheet.Cell(3, 8).Value = string.Format(LocalizationService.Get("Card_WorkedDaysFmt"), SingleEmpDailyList.Count(x => x.NetWorkHours > 0));
 
                         for (int r = 2; r <= 3; r++)
                         {
@@ -1929,22 +2007,22 @@ namespace ZkPdksApp
 
                         // Tablo Başlıkları
                         int startRow = 5;
-                        worksheet.Cell(startRow, 1).Value = "Tarih";
-                        worksheet.Cell(startRow, 2).Value = "Gün";
-                        worksheet.Cell(startRow, 3).Value = "İlk Giriş";
-                        worksheet.Cell(startRow, 4).Value = "Son Çıkış";
-                        worksheet.Cell(startRow, 5).Value = "12 Öncesi Çal.(s)";
-                        worksheet.Cell(startRow, 6).Value = "12 Sonrası Gece Çal.(s)";
-                        worksheet.Cell(startRow, 7).Value = "Fiili Mola (dk)";
-                        worksheet.Cell(startRow, 8).Value = "Mola Aşımı (dk)";
-                        worksheet.Cell(startRow, 9).Value = "Net Çalışma (s)";
-                        worksheet.Cell(startRow, 10).Value = "Sabah Mesaisi (s)";
-                        worksheet.Cell(startRow, 11).Value = "Akşam Mesaisi (s)";
-                        worksheet.Cell(startRow, 12).Value = "Gece Mesaisi (s)";
-                        worksheet.Cell(startRow, 13).Value = "Hakediş Mesai (s)";
-                        worksheet.Cell(startRow, 14).Value = "Geç Kalma (dk)";
-                        worksheet.Cell(startRow, 15).Value = "Eksik (s)";
-                        worksheet.Cell(startRow, 16).Value = "Durum / Açıklama";
+                        worksheet.Cell(startRow, 1).Value = LocalizationService.Get("Col_Date");
+                        worksheet.Cell(startRow, 2).Value = LocalizationService.Get("Col_Day");
+                        worksheet.Cell(startRow, 3).Value = LocalizationService.Get("Col_FirstIn");
+                        worksheet.Cell(startRow, 4).Value = LocalizationService.Get("Col_LastOut");
+                        worksheet.Cell(startRow, 5).Value = LocalizationService.Get("Col_Pre12Work");
+                        worksheet.Cell(startRow, 6).Value = LocalizationService.Get("Col_Post12Night");
+                        worksheet.Cell(startRow, 7).Value = LocalizationService.Get("Col_BreakMin");
+                        worksheet.Cell(startRow, 8).Value = LocalizationService.Get("Col_ExcessBreakMin");
+                        worksheet.Cell(startRow, 9).Value = LocalizationService.Get("Col_NetWork");
+                        worksheet.Cell(startRow, 10).Value = LocalizationService.Get("Col_MorningOt");
+                        worksheet.Cell(startRow, 11).Value = LocalizationService.Get("Col_EveningOt");
+                        worksheet.Cell(startRow, 12).Value = LocalizationService.Get("Col_NightOt");
+                        worksheet.Cell(startRow, 13).Value = LocalizationService.Get("Col_WeightedOt");
+                        worksheet.Cell(startRow, 14).Value = LocalizationService.Get("Col_LateMin");
+                        worksheet.Cell(startRow, 15).Value = LocalizationService.Get("Col_Missing");
+                        worksheet.Cell(startRow, 16).Value = LocalizationService.Get("Col_DailyAttendanceStatus");
 
                         var headerRow = worksheet.Row(startRow);
                         headerRow.Style.Font.Bold = true;
@@ -1955,7 +2033,7 @@ namespace ZkPdksApp
                         foreach (var dayRec in SingleEmpDailyList)
                         {
                             worksheet.Cell(currentRow, 1).Value = dayRec.DateString ?? "";
-                            worksheet.Cell(currentRow, 2).Value = dayRec.DayType ?? "";
+                            worksheet.Cell(currentRow, 2).Value = dayRec.LocalizedDayType ?? "";
                             worksheet.Cell(currentRow, 3).Value = dayRec.ActualFirstIn ?? "";
                             worksheet.Cell(currentRow, 4).Value = dayRec.ActualLastOut ?? "";
                             worksheet.Cell(currentRow, 5).Value = dayRec.DayWorkHours;
@@ -1969,7 +2047,7 @@ namespace ZkPdksApp
                             worksheet.Cell(currentRow, 13).Value = dayRec.WeightedOvertimeHours;
                             worksheet.Cell(currentRow, 14).Value = dayRec.LateMinutes;
                             worksheet.Cell(currentRow, 15).Value = dayRec.MissingWorkHours;
-                            worksheet.Cell(currentRow, 16).Value = dayRec.Status ?? "";
+                            worksheet.Cell(currentRow, 16).Value = dayRec.LocalizedStatus ?? "";
 
                             if (dayRec.NightShiftOvertimeHours > 0 || dayRec.NightWorkHours > 0)
                             {
@@ -2001,7 +2079,7 @@ namespace ZkPdksApp
                         }
 
                         // Alt Toplam Satırı
-                        worksheet.Cell(currentRow, 1).Value = "TOPLAM";
+                        worksheet.Cell(currentRow, 1).Value = LocalizationService.Get("Excel_RowTotal");
                         worksheet.Cell(currentRow, 5).Value = SingleEmpDailyList.Sum(x => x.DayWorkHours);
                         worksheet.Cell(currentRow, 6).Value = SingleEmpDailyList.Sum(x => x.NightWorkHours);
                         worksheet.Cell(currentRow, 7).Value = SingleEmpDailyList.Sum(x => x.ActualBreakMinutes);
@@ -2020,15 +2098,20 @@ namespace ZkPdksApp
 
                         worksheet.Columns().AdjustToContents();
                         workbook.SaveAs(sfd.FileName);
-                            try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
+                        try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
                     }
 
                     MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName), LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
+                catch (System.IO.IOException ioEx)
+                {
+                    Logger.Log("BtnExportSingleEmpExcel_Click: Dosya açık. (" + ioEx.Message + ")");
+                    MessageBox.Show(LocalizationService.Get("Msg_ExcelFileLocked"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 catch (Exception ex)
                 {
                     Logger.LogException("BtnExportSingleEmpExcel_Click", ex);
-                    MessageBox.Show("Excel oluşturma hatası: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -2040,6 +2123,15 @@ namespace ZkPdksApp
                 MessageBox.Show(LocalizationService.Get("Msg_NoDataToExport"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+
+            // Kullanıcıya Format & Bulut Seçeneği Sor
+            var optWin = new ExcelExportOptionWindow { Owner = this };
+            if (optWin.ShowDialog() != true || optWin.SelectedMode == ExcelExportMode.Cancel)
+            {
+                return;
+            }
+            ExcelExportMode exportMode = optWin.SelectedMode;
+            CloudStorageType cloudTarget = optWin.SelectedCloudStorage;
 
             int year = (int)(cbReportYear.SelectedItem ?? DateTime.Now.Year);
             int month = cbReportMonth.SelectedIndex;
@@ -2059,122 +2151,54 @@ namespace ZkPdksApp
                 {
                     using (var workbook = new XLWorkbook())
                     {
-                        var worksheet = workbook.Worksheets.Add("Günlük Puantaj");
-
-                        worksheet.Cell(1, 1).Value = "Tarih";
-                        worksheet.Cell(1, 2).Value = "Gün";
-                        worksheet.Cell(1, 3).Value = "Personel ID";
-                        worksheet.Cell(1, 4).Value = "Ad Soyad";
-                        worksheet.Cell(1, 5).Value = "T.C. Kimlik No";
-                        worksheet.Cell(1, 6).Value = "Durum / Statü";
-                        worksheet.Cell(1, 7).Value = "Grup";
-                        worksheet.Cell(1, 8).Value = "İstihdam Türü";
-                        worksheet.Cell(1, 9).Value = "İşe Giriş (Aktif Tarihi)";
-                        worksheet.Cell(1, 10).Value = "Ayrılış (Pasif Tarihi)";
-                        worksheet.Cell(1, 11).Value = "Departman";
-                        worksheet.Cell(1, 12).Value = "Birim";
-                        worksheet.Cell(1, 13).Value = "Unvan";
-                        worksheet.Cell(1, 14).Value = "Şirket / Şube";
-                        worksheet.Cell(1, 15).Value = "Kart (RFID) No";
-                        worksheet.Cell(1, 16).Value = "Şahsi Telefon";
-                        worksheet.Cell(1, 17).Value = "Firma Telefonu";
-                        worksheet.Cell(1, 18).Value = "Vardiya";
-                        worksheet.Cell(1, 19).Value = "İlk Giriş";
-                        worksheet.Cell(1, 20).Value = "Son Çıkış";
-                        worksheet.Cell(1, 21).Value = "12 Öncesi Çal.(s)";
-                        worksheet.Cell(1, 22).Value = "12 Sonrası Gece Çal.(s)";
-                        worksheet.Cell(1, 23).Value = "Fiili Mola (dk)";
-                        worksheet.Cell(1, 24).Value = "Mola Aşımı (dk)";
-                        worksheet.Cell(1, 25).Value = "Net Çalışma (s)";
-                        worksheet.Cell(1, 26).Value = "Sabah Mesaisi (s)";
-                        worksheet.Cell(1, 27).Value = "Akşam Mesaisi (s)";
-                        worksheet.Cell(1, 28).Value = "Gece Mesaisi (s)";
-                        worksheet.Cell(1, 29).Value = "Hakediş Mesai (s)";
-                        worksheet.Cell(1, 30).Value = "Geç Kalma (dk)";
-                        worksheet.Cell(1, 31).Value = "Eksik (s)";
-                        worksheet.Cell(1, 32).Value = "Puantaj Durumu";
-
-                        var headerRow = worksheet.Row(1);
-                        headerRow.Style.Font.Bold = true;
-                        headerRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F766E");
-                        headerRow.Style.Font.FontColor = XLColor.White;
-
-                        int row = 2;
-                        foreach (var item in ReportList.OrderBy(x => x.DateString).ThenBy(x => x.EmployeeName))
+                        if (exportMode == ExcelExportMode.MultiSheetPerPerson)
                         {
-                            worksheet.Cell(row, 1).Value = item.DateString ?? "";
-                            worksheet.Cell(row, 2).Value = item.DayType ?? "";
-                            worksheet.Cell(row, 3).Value = item.UserId ?? "";
-                            worksheet.Cell(row, 4).Value = item.EmployeeName ?? "";
-                            worksheet.Cell(row, 5).Value = item.TcNo ?? "";
-                            worksheet.Cell(row, 6).Value = item.EmployeeStatus ?? "Aktif";
-                            worksheet.Cell(row, 7).Value = item.GroupName ?? "Genel";
-                            worksheet.Cell(row, 8).Value = item.EmploymentType ?? "Kadrolu";
-                            worksheet.Cell(row, 9).Value = item.HireDate ?? "";
-                            worksheet.Cell(row, 10).Value = item.LeaveDate ?? "";
-                            worksheet.Cell(row, 11).Value = item.Department ?? "";
-                            worksheet.Cell(row, 12).Value = item.Unit ?? "";
-                            worksheet.Cell(row, 13).Value = item.Title ?? "";
-                            worksheet.Cell(row, 14).Value = !string.IsNullOrEmpty(item.Company) ? $"{item.Company} / {item.Branch ?? ""}" : "";
-                            worksheet.Cell(row, 15).Value = item.CardNo ?? "";
-                            worksheet.Cell(row, 16).Value = item.Phone ?? "";
-                            worksheet.Cell(row, 17).Value = item.CompanyPhone ?? "";
-                            worksheet.Cell(row, 18).Value = item.ShiftName ?? "";
-                            worksheet.Cell(row, 19).Value = item.ActualFirstIn ?? "";
-                            worksheet.Cell(row, 20).Value = item.ActualLastOut ?? "";
-                            worksheet.Cell(row, 21).Value = item.DayWorkHours;
-                            worksheet.Cell(row, 22).Value = item.NightWorkHours;
-                            worksheet.Cell(row, 23).Value = item.ActualBreakMinutes;
-                            worksheet.Cell(row, 24).Value = item.ExcessBreakMinutes;
-                            worksheet.Cell(row, 25).Value = item.NetWorkHours;
-                            worksheet.Cell(row, 26).Value = item.MorningOvertimeHours;
-                            worksheet.Cell(row, 27).Value = item.EveningOvertimeHours;
-                            worksheet.Cell(row, 28).Value = item.NightShiftOvertimeHours;
-                            worksheet.Cell(row, 29).Value = item.WeightedOvertimeHours;
-                            worksheet.Cell(row, 30).Value = item.LateMinutes;
-                            worksheet.Cell(row, 31).Value = item.MissingWorkHours;
-                            worksheet.Cell(row, 32).Value = item.Status ?? "";
-
-                            if (item.NightWorkHours > 0 || item.NightShiftOvertimeHours > 0)
+                            var grouped = ReportList.GroupBy(r => r.UserId).OrderBy(g => g.Key);
+                            int sheetCount = 0;
+                            foreach (var grp in grouped)
                             {
-                                worksheet.Cell(row, 22).Style.Font.Bold = true;
-                                worksheet.Cell(row, 22).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
-                                worksheet.Cell(row, 28).Style.Font.Bold = true;
-                                worksheet.Cell(row, 28).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
-                            }
+                                string empName = grp.FirstOrDefault()?.EmployeeName ?? grp.Key;
+                                string safeSheetName = $"{grp.Key}_{empName}".Replace(":", "_").Replace("\\", "_").Replace("/", "_").Replace("?", "").Replace("*", "").Replace("[", "").Replace("]", "");
+                                if (safeSheetName.Length > 28) safeSheetName = safeSheetName.Substring(0, 28);
+                                if (workbook.Worksheets.Contains(safeSheetName)) safeSheetName += $"_{++sheetCount}";
 
-                            if (item.MorningOvertimeHours > 0)
-                            {
-                                worksheet.Cell(row, 26).Style.Font.Bold = true;
-                                worksheet.Cell(row, 26).Style.Font.FontColor = XLColor.FromHtml("#D97706");
+                                var ws = workbook.Worksheets.Add(safeSheetName);
+                                PopulateDailyExcelSheet(ws, grp);
                             }
-
-                            if (item.ExcessBreakMinutes > 0)
-                            {
-                                worksheet.Cell(row, 24).Style.Font.Bold = true;
-                                worksheet.Cell(row, 24).Style.Font.FontColor = XLColor.FromHtml("#DC2626");
-                            }
-
-                            if (item.WeightedOvertimeHours > 0)
-                            {
-                                worksheet.Cell(row, 29).Style.Font.Bold = true;
-                                worksheet.Cell(row, 29).Style.Font.FontColor = XLColor.FromHtml("#15803D");
-                            }
-
-                            row++;
+                        }
+                        else
+                        {
+                            var worksheet = workbook.Worksheets.Add(LocalizationService.Get("Excel_SheetDaily"));
+                            PopulateDailyExcelSheet(worksheet, ReportList);
                         }
 
-                        worksheet.Columns().AdjustToContents();
                         workbook.SaveAs(sfd.FileName);
-                            try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
+                        try { dbService?.SetSetting("LastExportDirectory", System.IO.Path.GetDirectoryName(sfd.FileName)); } catch {}
                     }
 
-                    MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName), LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
+                    string successMsg = string.Format(LocalizationService.Get("Msg_ExcelExportSuccess"), sfd.FileName);
+                    if (cloudTarget != CloudStorageType.None)
+                    {
+                        if (CloudStorageService.CopyToCloud(sfd.FileName, cloudTarget, out string cloudDest, out string cloudErr))
+                        {
+                            successMsg += string.Format(LocalizationService.Get("Msg_CloudBackupSuccess"), cloudTarget, cloudDest);
+                        }
+                        else
+                        {
+                            successMsg += string.Format(LocalizationService.Get("Msg_CloudBackupFailed"), cloudTarget, cloudErr);
+                        }
+                    }
+                    MessageBox.Show(successMsg, LocalizationService.Get("MsgTitle_Success"), MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                catch (System.IO.IOException ioEx)
+                {
+                    Logger.Log("BtnExportDailyAttendance_Click: Dosya açık. (" + ioEx.Message + ")");
+                    MessageBox.Show(LocalizationService.Get("Msg_ExcelFileLocked"), LocalizationService.Get("MsgTitle_Warning"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 catch (Exception ex)
                 {
                     Logger.LogException("BtnExportDailyAttendance_Click", ex);
-                    MessageBox.Show("Excel oluşturma hatası: " + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(string.Format(LocalizationService.Get("Msg_ExcelExportError"), ex.Message), LocalizationService.Get("MsgTitle_Error"), MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
@@ -2357,6 +2381,66 @@ namespace ZkPdksApp
                     desc = LocalizationService.Get("HelpDesc_IrregularPunches");
                     tip = LocalizationService.Get("HelpTip_IrregularPunches");
                     break;
+                case "Language":
+                    title = LocalizationService.Get("HelpTitle_Language");
+                    desc = LocalizationService.Get("HelpDesc_Language");
+                    break;
+                case "KpiConnection":
+                    title = LocalizationService.Get("HelpTitle_KpiConnection");
+                    desc = LocalizationService.Get("HelpDesc_KpiConnection");
+                    break;
+                case "KpiDeviceTime":
+                    title = LocalizationService.Get("HelpTitle_KpiDeviceTime");
+                    desc = LocalizationService.Get("HelpDesc_KpiDeviceTime");
+                    break;
+                case "KpiEmpCount":
+                    title = LocalizationService.Get("HelpTitle_KpiEmpCount");
+                    desc = LocalizationService.Get("HelpDesc_KpiEmpCount");
+                    break;
+                case "KpiTotalOt":
+                    title = LocalizationService.Get("HelpTitle_KpiTotalOt");
+                    desc = LocalizationService.Get("HelpDesc_KpiTotalOt");
+                    break;
+                case "KpiSatHours":
+                    title = LocalizationService.Get("HelpTitle_KpiSatHours");
+                    desc = LocalizationService.Get("HelpDesc_KpiSatHours");
+                    break;
+                case "KpiSunHours":
+                    title = LocalizationService.Get("HelpTitle_KpiSunHours");
+                    desc = LocalizationService.Get("HelpDesc_KpiSunHours");
+                    break;
+                case "LogSearchUser":
+                    title = LocalizationService.Get("HelpTitle_LogSearchUser");
+                    desc = LocalizationService.Get("HelpDesc_LogSearchUser");
+                    break;
+                case "LogSearchTc":
+                    title = LocalizationService.Get("HelpTitle_LogSearchTc");
+                    desc = LocalizationService.Get("HelpDesc_LogSearchTc");
+                    break;
+                case "LogTypeFilter":
+                    title = LocalizationService.Get("HelpTitle_LogTypeFilter");
+                    desc = LocalizationService.Get("HelpDesc_LogTypeFilter");
+                    break;
+                case "LogVerifyFilter":
+                    title = LocalizationService.Get("HelpTitle_LogVerifyFilter");
+                    desc = LocalizationService.Get("HelpDesc_LogVerifyFilter");
+                    break;
+                case "LogDateFilter":
+                    title = LocalizationService.Get("HelpTitle_LogDateFilter");
+                    desc = LocalizationService.Get("HelpDesc_LogDateFilter");
+                    break;
+                case "CardSearchName":
+                    title = LocalizationService.Get("HelpTitle_CardSearchName");
+                    desc = LocalizationService.Get("HelpDesc_CardSearchName");
+                    break;
+                case "CardSearchTc":
+                    title = LocalizationService.Get("HelpTitle_CardSearchTc");
+                    desc = LocalizationService.Get("HelpDesc_CardSearchTc");
+                    break;
+                case "RefreshEmpDetail":
+                    title = LocalizationService.Get("HelpTitle_RefreshEmpDetail");
+                    desc = LocalizationService.Get("HelpDesc_RefreshEmpDetail");
+                    break;
                 default:
                     title = LocalizationService.Get("HelpTitle_General");
                     desc = LocalizationService.Get("HelpDesc_General");
@@ -2364,5 +2448,598 @@ namespace ZkPdksApp
             }
             HelpInfoWindow.ShowHelp(this, title, desc, tip);
         }
-    }
+
+        private void PopulateMonthlyExcelSheet(IXLWorksheet worksheet, IEnumerable<ShiftAttendanceResult> items)
+        {
+            worksheet.Cell(1, 1).Value = LocalizationService.Get("Col_Id");
+            worksheet.Cell(1, 2).Value = LocalizationService.Get("Col_Name");
+            worksheet.Cell(1, 3).Value = LocalizationService.Get("Col_Tc");
+            worksheet.Cell(1, 4).Value = LocalizationService.Get("Col_Status");
+            worksheet.Cell(1, 5).Value = LocalizationService.Get("Col_Group");
+            worksheet.Cell(1, 6).Value = LocalizationService.Get("Col_Type");
+            worksheet.Cell(1, 7).Value = LocalizationService.Get("Col_HireDate");
+            worksheet.Cell(1, 8).Value = LocalizationService.Get("Col_LeaveDate");
+            worksheet.Cell(1, 9).Value = LocalizationService.Get("Col_Dept");
+            worksheet.Cell(1, 10).Value = LocalizationService.Get("Excel_ColUnit");
+            worksheet.Cell(1, 11).Value = LocalizationService.Get("Col_Title");
+            worksheet.Cell(1, 12).Value = LocalizationService.Get("Excel_ColCompanyBranch");
+            worksheet.Cell(1, 13).Value = LocalizationService.Get("Excel_ColCardNo");
+            worksheet.Cell(1, 14).Value = LocalizationService.Get("Col_Phone");
+            worksheet.Cell(1, 15).Value = LocalizationService.Get("Col_CompanyPhone");
+            worksheet.Cell(1, 16).Value = LocalizationService.Get("Col_Shift");
+            worksheet.Cell(1, 17).Value = LocalizationService.Get("Col_Date");
+            worksheet.Cell(1, 18).Value = LocalizationService.Get("Col_Day");
+            worksheet.Cell(1, 19).Value = LocalizationService.Get("Col_FirstIn");
+            worksheet.Cell(1, 20).Value = LocalizationService.Get("Col_LastOut");
+            worksheet.Cell(1, 21).Value = LocalizationService.Get("Col_Pre12Work");
+            worksheet.Cell(1, 22).Value = LocalizationService.Get("Col_Post12Night");
+            worksheet.Cell(1, 23).Value = LocalizationService.Get("Col_BreakMin");
+            worksheet.Cell(1, 24).Value = LocalizationService.Get("Col_ExcessBreakMin");
+            worksheet.Cell(1, 25).Value = LocalizationService.Get("Col_NetWork");
+            worksheet.Cell(1, 26).Value = LocalizationService.Get("Col_MorningOt");
+            worksheet.Cell(1, 27).Value = LocalizationService.Get("Col_EveningOt");
+            worksheet.Cell(1, 28).Value = LocalizationService.Get("Col_NightOt");
+            worksheet.Cell(1, 29).Value = LocalizationService.Get("Col_RawOt");
+            worksheet.Cell(1, 30).Value = LocalizationService.Get("Col_Multiplier");
+            worksheet.Cell(1, 31).Value = LocalizationService.Get("Col_WeightedOt");
+            worksheet.Cell(1, 32).Value = LocalizationService.Get("Col_RejectedOt");
+            worksheet.Cell(1, 33).Value = LocalizationService.Get("Col_LateMin");
+            worksheet.Cell(1, 34).Value = LocalizationService.Get("Col_Missing");
+            worksheet.Cell(1, 35).Value = LocalizationService.Get("Col_AttendanceStatus");
+
+            var headerRow = worksheet.Row(1);
+            headerRow.Style.Font.Bold = true;
+            headerRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#1B5E20");
+            headerRow.Style.Font.FontColor = XLColor.White;
+
+            int row = 2;
+            foreach (var item in items)
+            {
+                worksheet.Cell(row, 1).Value = item.UserId ?? "";
+                worksheet.Cell(row, 2).Value = item.LocalizedEmployeeName ?? "";
+                worksheet.Cell(row, 3).Value = item.TcNo ?? "";
+                worksheet.Cell(row, 4).Value = item.LocalizedEmployeeStatus ?? "";
+                worksheet.Cell(row, 5).Value = item.LocalizedGroupName ?? "";
+                worksheet.Cell(row, 6).Value = item.LocalizedEmploymentType ?? "";
+                worksheet.Cell(row, 7).Value = item.HireDate ?? "";
+                worksheet.Cell(row, 8).Value = item.LeaveDate ?? "";
+                worksheet.Cell(row, 9).Value = item.Department ?? "";
+                worksheet.Cell(row, 10).Value = item.Unit ?? "";
+                worksheet.Cell(row, 11).Value = item.Title ?? "";
+                worksheet.Cell(row, 12).Value = !string.IsNullOrEmpty(item.Company) ? $"{item.Company} / {item.Branch ?? ""}" : "";
+                worksheet.Cell(row, 13).Value = item.CardNo ?? "";
+                worksheet.Cell(row, 14).Value = item.Phone ?? "";
+                worksheet.Cell(row, 15).Value = item.CompanyPhone ?? "";
+                worksheet.Cell(row, 16).Value = item.LocalizedShiftName ?? "";
+                worksheet.Cell(row, 17).Value = item.DateString ?? "";
+                worksheet.Cell(row, 18).Value = item.LocalizedDayType ?? "";
+                worksheet.Cell(row, 19).Value = item.ActualFirstIn ?? "";
+                worksheet.Cell(row, 20).Value = item.ActualLastOut ?? "";
+                worksheet.Cell(row, 21).Value = item.DayWorkHours;
+                worksheet.Cell(row, 22).Value = item.NightWorkHours;
+                worksheet.Cell(row, 23).Value = item.ActualBreakMinutes;
+                worksheet.Cell(row, 24).Value = item.ExcessBreakMinutes;
+                worksheet.Cell(row, 25).Value = item.NetWorkHours;
+                worksheet.Cell(row, 26).Value = item.MorningOvertimeHours;
+                worksheet.Cell(row, 27).Value = item.EveningOvertimeHours;
+                worksheet.Cell(row, 28).Value = item.NightShiftOvertimeHours;
+                worksheet.Cell(row, 29).Value = item.CalculatedOvertime;
+                worksheet.Cell(row, 30).Value = item.OvertimeMultiplier;
+                worksheet.Cell(row, 31).Value = item.WeightedOvertimeHours;
+                worksheet.Cell(row, 32).Value = item.RejectedOvertime;
+                worksheet.Cell(row, 33).Value = item.LateMinutes;
+                worksheet.Cell(row, 34).Value = item.MissingWorkHours;
+                worksheet.Cell(row, 35).Value = item.LocalizedStatus ?? "";
+
+                if (item.NightWorkHours > 0)
+                {
+                    worksheet.Cell(row, 22).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
+                    worksheet.Cell(row, 22).Style.Font.Bold = true;
+                    worksheet.Cell(row, 28).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
+                    worksheet.Cell(row, 28).Style.Font.Bold = true;
+                }
+
+                if (item.MorningOvertimeHours > 0)
+                {
+                    worksheet.Cell(row, 26).Style.Font.FontColor = XLColor.FromHtml("#D97706");
+                    worksheet.Cell(row, 26).Style.Font.Bold = true;
+                }
+
+                if (item.ApprovedOvertime > 0)
+                {
+                    worksheet.Cell(row, 29).Style.Font.FontColor = XLColor.FromHtml("#1B5E20");
+                    worksheet.Cell(row, 31).Style.Font.FontColor = XLColor.FromHtml("#1B5E20");
+                    worksheet.Cell(row, 31).Style.Font.Bold = true;
+                }
+
+                if (item.ExcessBreakMinutes > 0)
+                {
+                    worksheet.Cell(row, 24).Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                    worksheet.Cell(row, 24).Style.Font.Bold = true;
+                }
+
+                if (item.RejectedOvertime > 0)
+                {
+                    worksheet.Cell(row, 32).Style.Font.FontColor = XLColor.FromHtml("#C62828");
+                    worksheet.Cell(row, 32).Style.Font.Bold = true;
+                }
+
+                if (item.LateMinutes > 0 || item.MissingWorkHours > 0)
+                {
+                    worksheet.Cell(row, 33).Style.Font.FontColor = XLColor.FromHtml("#E65100");
+                    worksheet.Cell(row, 34).Style.Font.FontColor = XLColor.FromHtml("#C62828");
+                    worksheet.Cell(row, 34).Style.Font.Bold = true;
+                }
+
+                row++;
+            }
+
+            worksheet.Columns().AdjustToContents();
+        }
+
+        private void PopulateDailyExcelSheet(IXLWorksheet worksheet, IEnumerable<ShiftAttendanceResult> items)
+        {
+            worksheet.Cell(1, 1).Value = LocalizationService.Get("Col_Date");
+            worksheet.Cell(1, 2).Value = LocalizationService.Get("Col_Day");
+            worksheet.Cell(1, 3).Value = LocalizationService.Get("Col_Id");
+            worksheet.Cell(1, 4).Value = LocalizationService.Get("Col_Name");
+            worksheet.Cell(1, 5).Value = LocalizationService.Get("Col_Tc");
+            worksheet.Cell(1, 6).Value = LocalizationService.Get("Col_Status");
+            worksheet.Cell(1, 7).Value = LocalizationService.Get("Col_Group");
+            worksheet.Cell(1, 8).Value = LocalizationService.Get("Col_Type");
+            worksheet.Cell(1, 9).Value = LocalizationService.Get("Col_HireDate");
+            worksheet.Cell(1, 10).Value = LocalizationService.Get("Col_LeaveDate");
+            worksheet.Cell(1, 11).Value = LocalizationService.Get("Col_Dept");
+            worksheet.Cell(1, 12).Value = LocalizationService.Get("Excel_ColUnit");
+            worksheet.Cell(1, 13).Value = LocalizationService.Get("Col_Title");
+            worksheet.Cell(1, 14).Value = LocalizationService.Get("Excel_ColCompanyBranch");
+            worksheet.Cell(1, 15).Value = LocalizationService.Get("Excel_ColCardNo");
+            worksheet.Cell(1, 16).Value = LocalizationService.Get("Col_Phone");
+            worksheet.Cell(1, 17).Value = LocalizationService.Get("Col_CompanyPhone");
+            worksheet.Cell(1, 18).Value = LocalizationService.Get("Col_Shift");
+            worksheet.Cell(1, 19).Value = LocalizationService.Get("Col_FirstIn");
+            worksheet.Cell(1, 20).Value = LocalizationService.Get("Col_LastOut");
+            worksheet.Cell(1, 21).Value = LocalizationService.Get("Col_Pre12Work");
+            worksheet.Cell(1, 22).Value = LocalizationService.Get("Col_Post12Night");
+            worksheet.Cell(1, 23).Value = LocalizationService.Get("Col_BreakMin");
+            worksheet.Cell(1, 24).Value = LocalizationService.Get("Col_ExcessBreakMin");
+            worksheet.Cell(1, 25).Value = LocalizationService.Get("Col_NetWork");
+            worksheet.Cell(1, 26).Value = LocalizationService.Get("Col_MorningOt");
+            worksheet.Cell(1, 27).Value = LocalizationService.Get("Col_EveningOt");
+            worksheet.Cell(1, 28).Value = LocalizationService.Get("Col_NightOt");
+            worksheet.Cell(1, 29).Value = LocalizationService.Get("Col_WeightedOt");
+            worksheet.Cell(1, 30).Value = LocalizationService.Get("Col_LateMin");
+            worksheet.Cell(1, 31).Value = LocalizationService.Get("Col_Missing");
+            worksheet.Cell(1, 32).Value = LocalizationService.Get("Col_DailyAttendanceStatus");
+
+            var headerRow = worksheet.Row(1);
+            headerRow.Style.Font.Bold = true;
+            headerRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F766E");
+            headerRow.Style.Font.FontColor = XLColor.White;
+
+            int row = 2;
+            foreach (var item in items.OrderBy(x => x.DateString).ThenBy(x => x.EmployeeName))
+            {
+                worksheet.Cell(row, 1).Value = item.DateString ?? "";
+                worksheet.Cell(row, 2).Value = item.LocalizedDayType ?? "";
+                worksheet.Cell(row, 3).Value = item.UserId ?? "";
+                worksheet.Cell(row, 4).Value = item.LocalizedEmployeeName ?? "";
+                worksheet.Cell(row, 5).Value = item.TcNo ?? "";
+                worksheet.Cell(row, 6).Value = item.LocalizedEmployeeStatus ?? "";
+                worksheet.Cell(row, 7).Value = item.LocalizedGroupName ?? "";
+                worksheet.Cell(row, 8).Value = item.LocalizedEmploymentType ?? "";
+                worksheet.Cell(row, 9).Value = item.HireDate ?? "";
+                worksheet.Cell(row, 10).Value = item.LeaveDate ?? "";
+                worksheet.Cell(row, 11).Value = item.Department ?? "";
+                worksheet.Cell(row, 12).Value = item.Unit ?? "";
+                worksheet.Cell(row, 13).Value = item.Title ?? "";
+                worksheet.Cell(row, 14).Value = !string.IsNullOrEmpty(item.Company) ? $"{item.Company} / {item.Branch ?? ""}" : "";
+                worksheet.Cell(row, 15).Value = item.CardNo ?? "";
+                worksheet.Cell(row, 16).Value = item.Phone ?? "";
+                worksheet.Cell(row, 17).Value = item.CompanyPhone ?? "";
+                worksheet.Cell(row, 18).Value = item.LocalizedShiftName ?? "";
+                worksheet.Cell(row, 19).Value = item.ActualFirstIn ?? "";
+                worksheet.Cell(row, 20).Value = item.ActualLastOut ?? "";
+                worksheet.Cell(row, 21).Value = item.DayWorkHours;
+                worksheet.Cell(row, 22).Value = item.NightWorkHours;
+                worksheet.Cell(row, 23).Value = item.ActualBreakMinutes;
+                worksheet.Cell(row, 24).Value = item.ExcessBreakMinutes;
+                worksheet.Cell(row, 25).Value = item.NetWorkHours;
+                worksheet.Cell(row, 26).Value = item.MorningOvertimeHours;
+                worksheet.Cell(row, 27).Value = item.EveningOvertimeHours;
+                worksheet.Cell(row, 28).Value = item.NightShiftOvertimeHours;
+                worksheet.Cell(row, 29).Value = item.WeightedOvertimeHours;
+                worksheet.Cell(row, 30).Value = item.LateMinutes;
+                worksheet.Cell(row, 31).Value = item.MissingWorkHours;
+                worksheet.Cell(row, 32).Value = item.LocalizedStatus ?? "";
+
+                if (item.NightWorkHours > 0)
+                {
+                    worksheet.Cell(row, 22).Style.Font.FontColor = XLColor.FromHtml("#0D47A1");
+                    worksheet.Cell(row, 22).Style.Font.Bold = true;
+                }
+
+                if (item.WeightedOvertimeHours > 0)
+                {
+                    worksheet.Cell(row, 29).Style.Font.FontColor = XLColor.FromHtml("#047857");
+                    worksheet.Cell(row, 29).Style.Font.Bold = true;
+                }
+
+                if (item.LateMinutes > 0 || item.MissingWorkHours > 0)
+                {
+                    worksheet.Cell(row, 30).Style.Font.FontColor = XLColor.FromHtml("#E65100");
+                    worksheet.Cell(row, 31).Style.Font.FontColor = XLColor.FromHtml("#C62828");
+                    worksheet.Cell(row, 31).Style.Font.Bold = true;
+                }
+
+                row++;
+            }
+
+            worksheet.Columns().AdjustToContents();
+        }
+
+        #region SAYFALAMA (PAGINATION / DİNAMİK SEKME BARI) METOTLARI
+
+        // ===== TAB 1: PUANTAJ & MESAİ RAPORU SAYFALAMA =====
+        private void UpdateReportPagination()
+        {
+            try
+            {
+                int total = ReportList?.Count ?? 0;
+                int size = reportPageSize > 0 ? reportPageSize : 50;
+                int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / size));
+                if (reportCurrentPage < 1) reportCurrentPage = 1;
+                if (reportCurrentPage > totalPages) reportCurrentPage = totalPages;
+
+                PagedReportList.Clear();
+                if (ReportList != null && total > 0)
+                {
+                    var pageItems = ReportList.Skip((reportCurrentPage - 1) * size).Take(size);
+                    foreach (var item in pageItems)
+                    {
+                        PagedReportList.Add(item);
+                    }
+                }
+
+                if (lblPageInfoReport != null)
+                {
+                    lblPageInfoReport.Text = string.Format(LocalizationService.Get("PageInfoFormat"), total, reportCurrentPage, totalPages);
+                }
+
+                if (btnFirstPageReport != null) btnFirstPageReport.IsEnabled = reportCurrentPage > 1;
+                if (btnPrevPageReport != null) btnPrevPageReport.IsEnabled = reportCurrentPage > 1;
+                if (btnNextPageReport != null) btnNextPageReport.IsEnabled = reportCurrentPage < totalPages;
+                if (btnLastPageReport != null) btnLastPageReport.IsEnabled = reportCurrentPage < totalPages;
+
+                RenderPageButtons(spPageButtonsReport, totalPages, reportCurrentPage, (targetPage) =>
+                {
+                    reportCurrentPage = targetPage;
+                    UpdateReportPagination();
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("UpdateReportPagination", ex);
+            }
+        }
+
+        private void TxtPageSizeReport_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) ApplyReportPageSize();
+        }
+
+        private void TxtPageSizeReport_LostFocus(object sender, RoutedEventArgs e)
+        {
+            ApplyReportPageSize();
+        }
+
+        private void ApplyReportPageSize()
+        {
+            if (int.TryParse(txtPageSizeReport?.Text?.Trim(), out int newSize) && newSize > 0)
+            {
+                reportPageSize = newSize;
+                reportCurrentPage = 1;
+                UpdateReportPagination();
+            }
+            else
+            {
+                if (txtPageSizeReport != null) txtPageSizeReport.Text = reportPageSize.ToString();
+            }
+        }
+
+        private void BtnFirstPageReport_Click(object sender, RoutedEventArgs e)
+        {
+            reportCurrentPage = 1;
+            UpdateReportPagination();
+        }
+
+        private void BtnPrevPageReport_Click(object sender, RoutedEventArgs e)
+        {
+            if (reportCurrentPage > 1)
+            {
+                reportCurrentPage--;
+                UpdateReportPagination();
+            }
+        }
+
+        private void BtnNextPageReport_Click(object sender, RoutedEventArgs e)
+        {
+            int total = ReportList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / reportPageSize));
+            if (reportCurrentPage < totalPages)
+            {
+                reportCurrentPage++;
+                UpdateReportPagination();
+            }
+        }
+
+        private void BtnLastPageReport_Click(object sender, RoutedEventArgs e)
+        {
+            int total = ReportList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / reportPageSize));
+            reportCurrentPage = totalPages;
+            UpdateReportPagination();
+        }
+
+        // ===== TAB 2: GEÇİŞ LOGLARI SAYFALAMA =====
+        private void UpdateLogsPagination()
+        {
+            try
+            {
+                int total = FilteredLogList?.Count ?? 0;
+                int size = logsPageSize > 0 ? logsPageSize : 50;
+                int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / size));
+                if (logsCurrentPage < 1) logsCurrentPage = 1;
+                if (logsCurrentPage > totalPages) logsCurrentPage = totalPages;
+
+                PagedLogList.Clear();
+                if (FilteredLogList != null && total > 0)
+                {
+                    var pageItems = FilteredLogList.Skip((logsCurrentPage - 1) * size).Take(size);
+                    foreach (var item in pageItems)
+                    {
+                        PagedLogList.Add(item);
+                    }
+                }
+
+                if (lblPageInfoLogs != null)
+                {
+                    lblPageInfoLogs.Text = string.Format(LocalizationService.Get("PageInfoFormat"), total, logsCurrentPage, totalPages);
+                }
+
+                if (btnFirstPageLogs != null) btnFirstPageLogs.IsEnabled = logsCurrentPage > 1;
+                if (btnPrevPageLogs != null) btnPrevPageLogs.IsEnabled = logsCurrentPage > 1;
+                if (btnNextPageLogs != null) btnNextPageLogs.IsEnabled = logsCurrentPage < totalPages;
+                if (btnLastPageLogs != null) btnLastPageLogs.IsEnabled = logsCurrentPage < totalPages;
+
+                RenderPageButtons(spPageButtonsLogs, totalPages, logsCurrentPage, (targetPage) =>
+                {
+                    logsCurrentPage = targetPage;
+                    UpdateLogsPagination();
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("UpdateLogsPagination", ex);
+            }
+        }
+
+        private void TxtPageSizeLogs_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) ApplyLogsPageSize();
+        }
+
+        private void TxtPageSizeLogs_LostFocus(object sender, RoutedEventArgs e)
+        {
+            ApplyLogsPageSize();
+        }
+
+        private void ApplyLogsPageSize()
+        {
+            if (int.TryParse(txtPageSizeLogs?.Text?.Trim(), out int newSize) && newSize > 0)
+            {
+                logsPageSize = newSize;
+                logsCurrentPage = 1;
+                UpdateLogsPagination();
+            }
+            else
+            {
+                if (txtPageSizeLogs != null) txtPageSizeLogs.Text = logsPageSize.ToString();
+            }
+        }
+
+        private void BtnFirstPageLogs_Click(object sender, RoutedEventArgs e)
+        {
+            logsCurrentPage = 1;
+            UpdateLogsPagination();
+        }
+
+        private void BtnPrevPageLogs_Click(object sender, RoutedEventArgs e)
+        {
+            if (logsCurrentPage > 1)
+            {
+                logsCurrentPage--;
+                UpdateLogsPagination();
+            }
+        }
+
+        private void BtnNextPageLogs_Click(object sender, RoutedEventArgs e)
+        {
+            int total = FilteredLogList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / logsPageSize));
+            if (logsCurrentPage < totalPages)
+            {
+                logsCurrentPage++;
+                UpdateLogsPagination();
+            }
+        }
+
+        private void BtnLastPageLogs_Click(object sender, RoutedEventArgs e)
+        {
+            int total = FilteredLogList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / logsPageSize));
+            logsCurrentPage = totalPages;
+            UpdateLogsPagination();
+        }
+
+        // ===== TAB 3: PERSONEL GÜN GÜN DETAY SAYFALAMA =====
+        private void UpdateEmpDailyPagination()
+        {
+            try
+            {
+                int total = SingleEmpDailyList?.Count ?? 0;
+                int size = empDailyPageSize > 0 ? empDailyPageSize : 50;
+                int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / size));
+                if (empDailyCurrentPage < 1) empDailyCurrentPage = 1;
+                if (empDailyCurrentPage > totalPages) empDailyCurrentPage = totalPages;
+
+                PagedSingleEmpDailyList.Clear();
+                if (SingleEmpDailyList != null && total > 0)
+                {
+                    var pageItems = SingleEmpDailyList.Skip((empDailyCurrentPage - 1) * size).Take(size);
+                    foreach (var item in pageItems)
+                    {
+                        PagedSingleEmpDailyList.Add(item);
+                    }
+                }
+
+                if (lblPageInfoEmp != null)
+                {
+                    lblPageInfoEmp.Text = string.Format(LocalizationService.Get("PageInfoFormat"), total, empDailyCurrentPage, totalPages);
+                }
+
+                if (btnFirstPageEmp != null) btnFirstPageEmp.IsEnabled = empDailyCurrentPage > 1;
+                if (btnPrevPageEmp != null) btnPrevPageEmp.IsEnabled = empDailyCurrentPage > 1;
+                if (btnNextPageEmp != null) btnNextPageEmp.IsEnabled = empDailyCurrentPage < totalPages;
+                if (btnLastPageEmp != null) btnLastPageEmp.IsEnabled = empDailyCurrentPage < totalPages;
+
+                RenderPageButtons(spPageButtonsEmp, totalPages, empDailyCurrentPage, (targetPage) =>
+                {
+                    empDailyCurrentPage = targetPage;
+                    UpdateEmpDailyPagination();
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.LogException("UpdateEmpDailyPagination", ex);
+            }
+        }
+
+        private void TxtPageSizeEmp_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) ApplyEmpDailyPageSize();
+        }
+
+        private void TxtPageSizeEmp_LostFocus(object sender, RoutedEventArgs e)
+        {
+            ApplyEmpDailyPageSize();
+        }
+
+        private void ApplyEmpDailyPageSize()
+        {
+            if (int.TryParse(txtPageSizeEmp?.Text?.Trim(), out int newSize) && newSize > 0)
+            {
+                empDailyPageSize = newSize;
+                empDailyCurrentPage = 1;
+                UpdateEmpDailyPagination();
+            }
+            else
+            {
+                if (txtPageSizeEmp != null) txtPageSizeEmp.Text = empDailyPageSize.ToString();
+            }
+        }
+
+        private void BtnFirstPageEmp_Click(object sender, RoutedEventArgs e)
+        {
+            empDailyCurrentPage = 1;
+            UpdateEmpDailyPagination();
+        }
+
+        private void BtnPrevPageEmp_Click(object sender, RoutedEventArgs e)
+        {
+            if (empDailyCurrentPage > 1)
+            {
+                empDailyCurrentPage--;
+                UpdateEmpDailyPagination();
+            }
+        }
+
+        private void BtnNextPageEmp_Click(object sender, RoutedEventArgs e)
+        {
+            int total = SingleEmpDailyList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / empDailyPageSize));
+            if (empDailyCurrentPage < totalPages)
+            {
+                empDailyCurrentPage++;
+                UpdateEmpDailyPagination();
+            }
+        }
+
+        private void BtnLastPageEmp_Click(object sender, RoutedEventArgs e)
+        {
+            int total = SingleEmpDailyList?.Count ?? 0;
+            int totalPages = Math.Max(1, (int)Math.Ceiling((double)total / empDailyPageSize));
+            empDailyCurrentPage = totalPages;
+            UpdateEmpDailyPagination();
+        }
+
+        // ===== ORTAK SEKME / SAYFA BUTONLARI OLUŞTURUCU =====
+        private void RenderPageButtons(System.Windows.Controls.StackPanel panel, int totalPages, int currentPage, Action<int> onSelect)
+        {
+            if (panel == null) return;
+            panel.Children.Clear();
+            if (totalPages <= 1) return;
+
+            // Çok fazla sayfa varsa akıllıca pencere oluştur (Örn: 1 .. 4 5 [6] 7 8 .. 100)
+            int start = Math.Max(1, currentPage - 2);
+            int end = Math.Min(totalPages, currentPage + 2);
+
+            if (start > 1)
+            {
+                panel.Children.Add(CreatePageBtn(1, currentPage == 1, onSelect));
+                if (start > 2)
+                {
+                    panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "...", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0), Foreground = System.Windows.Media.Brushes.Gray });
+                }
+            }
+
+            for (int p = start; p <= end; p++)
+            {
+                panel.Children.Add(CreatePageBtn(p, p == currentPage, onSelect));
+            }
+
+            if (end < totalPages)
+            {
+                if (end < totalPages - 1)
+                {
+                    panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "...", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0), Foreground = System.Windows.Media.Brushes.Gray });
+                }
+                panel.Children.Add(CreatePageBtn(totalPages, currentPage == totalPages, onSelect));
+            }
+        }
+
+        private System.Windows.Controls.Button CreatePageBtn(int pageNum, bool isCurrent, Action<int> onSelect)
+        {
+            var btn = new System.Windows.Controls.Button
+            {
+                Content = pageNum.ToString(),
+                Height = 28,
+                MinWidth = 32,
+                Margin = new Thickness(2, 0, 2, 0),
+                Padding = new Thickness(6, 0, 6, 0),
+                FontWeight = isCurrent ? FontWeights.Bold : FontWeights.Normal,
+                Background = isCurrent ? (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#2563EB") : System.Windows.Media.Brushes.White,
+                Foreground = isCurrent ? System.Windows.Media.Brushes.White : (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#1E293B"),
+                BorderBrush = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(isCurrent ? "#1D4ED8" : "#CBD5E1"),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand
+            };
+            btn.Click += (s, e) => onSelect(pageNum);
+            return btn;
+        }
+
+        #endregion
+
 }
+    }
+

@@ -33,7 +33,7 @@
                     </StackPanel>
 
                     <!-- Kapat (Çarpı Butonu) -->
-                    <Button DockPanel.Dock="Right" Click="BtnClose_Click" Style="{StaticResource MaterialDesignFlatButton}"
+                    <Button x:Name="btnTopClose" DockPanel.Dock="Right" Click="BtnClose_Click" Style="{StaticResource MaterialDesignFlatButton}"
                             Width="32" Height="32" Padding="0" Foreground="#64748B" Cursor="Hand" ToolTip="Kapat (ESC)">
                         <materialDesign:PackIcon Kind="Close" Width="20" Height="20"/>
                     </Button>

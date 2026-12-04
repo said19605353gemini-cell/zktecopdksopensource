@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
-        Title="Tarih Bazlı Vardiya &amp; Mesai Çizelgesi (Haftalık / Dönemsel Vardiya Değişimi)" Height="620" Width="960"
+        Title="Tarih Bazlı Vardiya Çizelgesi" Height="620" Width="1000"
         WindowStartupLocation="CenterOwner"
         Background="#F1F5F9"
         TextElement.Foreground="#0F172A">
@@ -25,14 +25,29 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="8,4"/>
-            <Setter Property="Margin" Value="0,0,10,8"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="HelpQuestionBtn" TargetType="Button" BasedOn="{StaticResource MaterialDesignFlatButton}">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#2563EB"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="#F8FAFC"/>
             <Setter Property="Foreground" Value="#334155"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="8,10"/>
             <Setter Property="BorderThickness" Value="0,0,1,1"/>
@@ -56,7 +71,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. BİLGİLENDİRME & BAŞLIK KARTI -->
+        <!-- 1. BAŞLIK KARTI -->
         <Border Grid.Row="0" Style="{StaticResource ModernGlassCard}" Padding="16,12" Margin="0,0,0,12">
             <DockPanel LastChildFill="False">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
@@ -64,66 +79,64 @@
                         <materialDesign:PackIcon Kind="CalendarSync" Width="28" Height="28" Foreground="#1E40AF"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Tarih Bazlı Vardiya &amp; Mesai Programı Çizelgesi" FontWeight="Bold" FontSize="16" Foreground="#0F172A"/>
-                        <TextBlock Text="Örn: Personel 1. hafta 1. vardiyada (08:30-18:00), 2. hafta gece vardiyasında (22:00-06:00) çalıştıysa sistem o günlere denk gelen vardiyayı otomatik uygular." FontSize="12" Foreground="#64748B" Margin="0,3,0,0"/>
+                        <TextBlock x:Name="txtHeaderTitle" Text="Tarih Bazlı Vardiya Çizelgesi" FontWeight="Bold" FontSize="16" Foreground="#0F172A"/>
+                        <TextBlock x:Name="txtHeaderSub" Text="Örn: Personel 1. hafta gündüz, 2. hafta gece vardiyasındaysa tarih aralığı atayarak otomatik hesaplatabilirsiniz." FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource HelpQuestionBtn}" Click="BtnHelp_Click" Width="24" Height="24">
+                    <materialDesign:PackIcon Kind="HelpCircleOutline" Width="18" Height="18"/>
+                </Button>
             </DockPanel>
         </Border>
 
         <!-- 2. ÇİZELGE TANIMLAMA PANELİ -->
-        <Border Grid.Row="1" Style="{StaticResource ModernGlassCard}" Padding="16" Margin="0,0,0,12">
+        <Border Grid.Row="1" Style="{StaticResource ModernGlassCard}" Padding="14" Margin="0,0,0,12">
             <StackPanel Orientation="Vertical">
-                <TextBlock Text="Yeni Vardiya Dönemi Ata" FontWeight="Bold" FontSize="14" Foreground="#1E40AF" Margin="0,0,0,10"/>
-                
+                <TextBlock x:Name="txtFormTitle" Text="Yeni Vardiya Dönemi Ata" FontWeight="Bold" FontSize="14" Foreground="#1E40AF" Margin="0,0,0,10"/>
+
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Personel Seçimi -->
                     <Border Style="{StaticResource ModernInputBox}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="Account" Width="18" Height="18" Foreground="#2563EB" Margin="0,0,6,0"/>
-                            <TextBlock Text="Personel:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                            <ComboBox x:Name="cbEmployee" Width="190" Foreground="#0F172A" BorderThickness="0" DisplayMemberPath="Name" SelectedValuePath="Badgenumber"/>
+                            <materialDesign:PackIcon Kind="Account" Width="16" Height="16" Foreground="#2563EB" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="lblEmp" Text="Personel:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="cbEmployee" Width="185" Foreground="#0F172A" BorderThickness="0" DisplayMemberPath="LocalizedName" SelectedValuePath="Badgenumber"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Uygulanacak Vardiya -->
                     <Border Style="{StaticResource ModernInputBox}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="ClockTimeEightOutline" Width="18" Height="18" Foreground="#059669" Margin="0,0,6,0"/>
-                            <TextBlock Text="Vardiya / Mesai Kuralı:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                            <ComboBox x:Name="cbShift" Width="190" Foreground="#0F172A" BorderThickness="0" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+                            <materialDesign:PackIcon Kind="ClockTimeEightOutline" Width="16" Height="16" Foreground="#059669" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="lblShift" Text="Vardiya:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="cbShift" Width="195" Foreground="#0F172A" BorderThickness="0" DisplayMemberPath="LocalizedName" SelectedValuePath="Id"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Başlangıç Tarihi -->
                     <Border Style="{StaticResource ModernInputBox}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="CalendarStart" Width="18" Height="18" Foreground="#D97706" Margin="0,0,6,0"/>
-                            <TextBlock Text="Başlangıç:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                            <DatePicker x:Name="dpStartDate" Width="110" BorderThickness="0" FontSize="12"/>
+                            <materialDesign:PackIcon Kind="CalendarStart" Width="16" Height="16" Foreground="#D97706" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="lblStart" Text="Başlangıç:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <DatePicker x:Name="dpStartDate" Width="105" BorderThickness="0" FontSize="12"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Bitiş Tarihi -->
                     <Border Style="{StaticResource ModernInputBox}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="CalendarEnd" Width="18" Height="18" Foreground="#E11D48" Margin="0,0,6,0"/>
-                            <TextBlock Text="Bitiş (Opsiyonel):" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,6,0"/>
-                            <DatePicker x:Name="dpEndDate" Width="110" BorderThickness="0" FontSize="12"/>
+                            <materialDesign:PackIcon Kind="CalendarEnd" Width="16" Height="16" Foreground="#E11D48" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="lblEnd" Text="Bitiş:" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <DatePicker x:Name="dpEndDate" Width="105" BorderThickness="0" FontSize="12"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Açıklama -->
                     <Border Style="{StaticResource ModernInputBox}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <materialDesign:PackIcon Kind="CommentTextOutline" Width="18" Height="18" Foreground="#64748B" Margin="0,0,6,0"/>
-                            <TextBox x:Name="txtDesc" Width="160" materialDesign:HintAssist.Hint="Açıklama (Örn: 2. Hafta Gece)" BorderThickness="0" FontSize="12" Foreground="#0F172A"/>
+                            <materialDesign:PackIcon Kind="CommentTextOutline" Width="16" Height="16" Foreground="#64748B" Margin="0,0,5,0"/>
+                            <TextBox x:Name="txtDesc" Width="155" materialDesign:HintAssist.Hint="Açıklama / Not" BorderThickness="0" FontSize="12" Foreground="#0F172A"/>
                         </StackPanel>
                     </Border>
 
-                    <Button Content="Temizle" Click="BtnClear_Click" Style="{StaticResource MaterialDesignFlatButton}" Margin="0,0,8,8"/>
-                    <Button Content="Seçileni Sil" Click="BtnDelete_Click" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#DC2626" Foreground="#DC2626" Margin="0,0,8,8"/>
-                    <Button Content="Çizelgeye Kaydet" Click="BtnSave_Click" Style="{StaticResource MaterialDesignRaisedButton}" Background="#1E40AF" BorderBrush="#1D4ED8" Foreground="White" FontWeight="Bold" Margin="0,0,0,8"/>
+                    <Button x:Name="btnClear" Content="Temizle" Click="BtnClear_Click" Style="{StaticResource MaterialDesignFlatButton}" Margin="0,0,6,8"/>
+                    <Button x:Name="btnDelete" Content="Seçileni Sil" Click="BtnDelete_Click" Style="{StaticResource MaterialDesignOutlinedButton}" BorderBrush="#DC2626" Foreground="#DC2626" Margin="0,0,6,8"/>
+                    <Button x:Name="btnSave" Content="Kaydet / Güncelle" Click="BtnSave_Click" Style="{StaticResource MaterialDesignRaisedButton}" Background="#1E40AF" BorderBrush="#1D4ED8" Foreground="White" FontWeight="Bold" Margin="0,0,4,8"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -131,7 +144,7 @@
         <!-- 3. ÇİZELGE LİSTESİ -->
         <Border Grid.Row="2" Style="{StaticResource ModernGlassCard}" Padding="14">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="Kayıtlı Tarih Bazlı Vardiya &amp; Mesai Geçiş Çizelgesi" FontWeight="Bold" FontSize="14" Foreground="#0F172A" Margin="0,0,0,10"/>
+                <TextBlock x:Name="txtListTitle" DockPanel.Dock="Top" Text="Atanan Vardiya Çizelgeleri" FontWeight="Bold" FontSize="14" Foreground="#0F172A" Margin="0,0,0,10"/>
                 <DataGrid x:Name="dgSchedules" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                           SelectionChanged="DgSchedules_SelectionChanged" SelectionMode="Single"
                           Background="#FFFFFF" RowBackground="#FFFFFF" AlternatingRowBackground="#F8FAFC"
@@ -141,11 +154,12 @@
                           ScrollViewer.VerticalScrollBarVisibility="Visible">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="50"/>
-                        <DataGridTextColumn Header="Personel ID" Binding="{Binding UserId}" Width="100"/>
-                        <DataGridTextColumn Header="Atanan Vardiya / Mesai Kuralı" Binding="{Binding ShiftName}" Width="250"/>
-                        <DataGridTextColumn Header="Geçerlilik Başlangıcı" Binding="{Binding StartDate, StringFormat=yyyy-MM-dd}" Width="150"/>
-                        <DataGridTextColumn Header="Geçerlilik Bitişi" Binding="{Binding EndDate, StringFormat=yyyy-MM-dd}" Width="150"/>
-                        <DataGridTextColumn Header="Açıklama / Not" Binding="{Binding Description}" Width="*"/>
+                        <DataGridTextColumn Header="Personel ID" Binding="{Binding UserId}" Width="90"/>
+                        <DataGridTextColumn Header="Ad Soyad" Binding="{Binding LocalizedEmployeeName}" Width="165"/>
+                        <DataGridTextColumn Header="Vardiya Kuralı" Binding="{Binding LocalizedShiftName}" Width="220"/>
+                        <DataGridTextColumn Header="Başlangıç" Binding="{Binding StartDate, StringFormat=yyyy-MM-dd}" Width="115"/>
+                        <DataGridTextColumn Header="Bitiş" Binding="{Binding EndDate, StringFormat=yyyy-MM-dd}" Width="115"/>
+                        <DataGridTextColumn Header="Açıklama" Binding="{Binding Description}" Width="*"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>
